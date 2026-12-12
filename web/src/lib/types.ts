@@ -1,0 +1,53 @@
+// Mirrors shared/types.ts. Keep in sync with the API contract.
+export type ApiError = { error: string; code?: string };
+
+export type AuthUser = { id: string; email: string };
+
+export type DocumentStatus = "processing" | "ready" | "failed" | "none";
+
+export type DocumentSummary = {
+  id: string;
+  name: string;
+  createdAt: string;
+  status: DocumentStatus;
+  activeVersion: number | null;
+  versionCount: number;
+  pageCount: number | null;
+  error: string | null;
+  warnings: string[];
+};
+
+export type Citation = {
+  chunkId: string;
+  documentId: string;
+  documentName: string;
+  page: number;
+  quote: string;
+};
+
+export type ChatRequest = {
+  question: string;
+  documentId?: string | null;
+  conversationId?: string | null;
+};
+
+export type ChatResponse = {
+  conversationId: string;
+  answer: string;
+  citations: Citation[];
+  refused: boolean;
+};
+
+export type ConversationSummary = {
+  id: string;
+  documentId: string | null;
+  scope: "all" | "document";
+  createdAt: string;
+};
+
+export type MessageRow = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  citations: Citation[];
+};

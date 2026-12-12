@@ -27,6 +27,8 @@ No secrets here. Keys live in OpenCode's credential store and in untracked env f
 | `document-lifecycle-reviewer` | subagent | Extraction, tables, versioning, deletion |
 | `integration-reviewer` | subagent | End-to-end journeys, startup, acceptance |
 | `quick-worker` | subagent | Cheap file discovery and doc summaries |
+| `section-reviewer` | subagent | Per-milestone SubQ MAX review: runs the section end to end, records findings, delegates fixes |
+| `bug-fixer` | subagent | Fixes only the reviewer's numbered findings, verifies, reports the diff |
 
 Reviewers deny `edit`, `shell`, `subagent`, `webfetch`; they cannot modify the repo.
 
@@ -72,10 +74,17 @@ Freeze before fan-out: schema (T2), `shared/types.ts`, route table. Only the int
 
 ## Review procedure
 
-- Launch reviewers with a narrow target and the requirement IDs to check.
-- Findings must carry severity, evidence (file:line or path), and a fix.
+- When a section finishes, launch `section-reviewer` with the target files, requirement IDs and the exact end-to-end command.
+- The reviewer runs tests and checks stored state; it reports findings with evidence and fix targets.
+- If there are actionable findings, the reviewer invokes `bug-fixer` with the numbered list. The fixer edits only those targets and re-runs the named verification.
+- The integrator inspects the fixer's diff, re-runs the full suite and smoke test, and records the outcome in `STATE.md`.
+- Reviewers never edit code; the fixer never refactors outside the findings.
 - Do not run the same reviewer twice on the same milestone.
-- Reviewers are read-only; the integrator applies fixes.
+
+## Cross-cutting review
+
+- Launch the wider reviewers (requirements, security, RAG, lifecycle, integration) with a narrow target and the requirement IDs to check.
+- Findings must carry severity, evidence (file:line or path), and a fix.
 
 ## Model switching and handoff
 

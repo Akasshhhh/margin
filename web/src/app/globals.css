@@ -1,0 +1,144 @@
+@import "tailwindcss";
+
+@theme {
+  --color-paper: #f3eee3;
+  --color-surface: #faf7ef;
+  --color-ink: #1c1a16;
+  --color-ink-soft: #5d584d;
+  --color-ink-faint: #706a5a;
+  --color-rule: #d9d1bf;
+  --color-accent: #b23a24;
+  --color-accent-deep: #8e2c19;
+  --color-moss: #466347;
+  --color-amber: #8f6c1f;
+  --color-danger: #9c2f22;
+
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial,
+    sans-serif;
+  --font-serif:
+    "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia,
+    serif;
+  --font-mono:
+    "SFMono-Regular", ui-monospace, Menlo, Consolas, "Liberation Mono",
+    monospace;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+
+  body {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+  }
+
+  ::selection {
+    background-color: var(--color-accent);
+    color: var(--color-surface);
+  }
+
+  :where(a, button, input, textarea, select, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border: 1px solid var(--color-rule);
+    border-radius: 3px;
+    background-color: var(--color-surface);
+    color: var(--color-ink);
+    padding: 0.5rem 0.875rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.25;
+    cursor: pointer;
+    transition:
+      background-color 140ms ease,
+      border-color 140ms ease,
+      color 140ms ease;
+  }
+
+  .btn:hover:not(:disabled) {
+    border-color: color-mix(in oklab, var(--color-ink) 35%, transparent);
+  }
+
+  .btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  .btn-primary {
+    border-color: var(--color-accent);
+    background-color: var(--color-accent);
+    color: #fdfaf3;
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    border-color: var(--color-accent-deep);
+    background-color: var(--color-accent-deep);
+  }
+
+  .btn-quiet {
+    border-color: transparent;
+    background-color: transparent;
+    color: var(--color-ink-soft);
+  }
+
+  .btn-quiet:hover:not(:disabled) {
+    border-color: transparent;
+    background-color: color-mix(in oklab, var(--color-ink) 6%, transparent);
+    color: var(--color-ink);
+  }
+
+  .btn-danger {
+    border-color: var(--color-danger);
+    background-color: var(--color-danger);
+    color: #fdfaf3;
+  }
+
+  .field {
+    display: block;
+    width: 100%;
+    border: 1px solid var(--color-rule);
+    border-radius: 3px;
+    background-color: var(--color-surface);
+    color: var(--color-ink);
+    padding: 0.6rem 0.75rem;
+    font-size: 0.9375rem;
+    line-height: 1.45;
+    transition: border-color 140ms ease;
+  }
+
+  .field::placeholder {
+    color: var(--color-ink-faint);
+  }
+
+  .field:hover:not(:disabled) {
+    border-color: color-mix(in oklab, var(--color-ink) 30%, transparent);
+  }
+
+  .field:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

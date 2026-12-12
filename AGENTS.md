@@ -48,9 +48,13 @@ Statuses: `NOT_STARTED`, `READY`, `IN_PROGRESS`, `BLOCKED`, `NEEDS_REVIEW`, `DON
 - No two agents edit the schema, API contract, or entry point concurrently.
 - Report back with: files changed, commands run, results, risks, next step. No narrative.
 
+## Milestone review loop
+
+When an implementation area is finished, the integrator launches `section-reviewer` on it. That agent exercises the section end to end, writes targeted findings, and — only when there are actionable bugs — invokes `bug-fixer` with the numbered findings and verification commands. The integrator then reviews the fixer's diff, re-runs verification, and updates `STATE.md`. Reviews use SubQ Savant MAX; reviewers never edit code.
+
 ## Verification
 
-Until scaffolded: none. After T1: `npm run dev` starts db + migrations + API + web; `npm test` runs the suite; `npm run verify` runs typecheck + tests + smoke.
+`npm run dev` starts db, migrations, API and web. `npm test` runs the server suite. `npm run verify` runs typecheck + tests. `node scripts/smoke.mjs` exercises the real API end to end (signup, upload, citations, replacement, injection, isolation, deletion).
 
 ## Handoff
 

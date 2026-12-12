@@ -1,8 +1,8 @@
 # ViralLens — Project State
 
 **Updated:** 2026-12-12
-**Gate:** implementation NOT authorized yet. Context system is complete; T1 waits for the user's explicit go.
-**Overall progress:** 0/14 tasks done (0%). Planning and architecture: complete.
+**Gate:** implementation authorized (T1–T9, parallel workflow). No push/deploy without explicit instruction.
+**Overall progress:** 13/15 tasks done (87%). Working end-to-end; demo video pending, hardening deferred.
 
 ## Current focus
 
@@ -12,29 +12,30 @@ Parallel implementation of T5/T6/T8/T9 by delegated agents; integrator completin
 
 | ID | Priority | Status | Owner | Task | Depends on | Acceptance | Evidence |
 |---|---|---|---|---|---|---|---|
-| T1 | P0 | IN_PROGRESS | integrator | Scaffold repo: `web/`, `server/`, `shared/`, root scripts, `.env.example`, `git init` + commits | — | `npm run dev` starts db, migrations, API, web; empty page loads; no secrets tracked | docker db healthy, scripts written, dev not yet run end-to-end |
+| T1 | P0 | DONE | integrator | Scaffold repo: `web/`, `server/`, `shared/`, root scripts, `.env.example`, `git init` + commits | — | `npm run dev` starts db, migrations, API, web; empty page loads; no secrets tracked | `npm run dev` → api 200 + web 200; browser signup, upload, indexing, chat and citation verified |
 | T2 | P0 | DONE | integrator | SQL migrations: users, sessions, documents, document_versions, chunks, conversations, messages, citations, cleanup_queue; pgvector `vector(1536)` | T1 | `npm run migrate` is idempotent; schema matches ARCHITECTURE_NOTES | `applied 001_init.sql`; migrate skips applied; db healthy |
-| T3 | P0 | IN_PROGRESS | integrator | Auth: scrypt hash, opaque session token (hash stored), httpOnly cookie, signup/login/logout/me, auth middleware | T2 | Anonymous API call → 401; login persists across refresh; logout revokes | hash tests pass (6/6); HTTP test written, not run |
-| T4 | P0 | IN_PROGRESS | integrator | Upload + private storage: multipart PDF, size/type checks, generated storage key, version row `processing` | T3 | PDF stored outside `public/`; only owner can download; bad type rejected | routes written; blocked on ingest module |
-| T5 | P0 | NOT_STARTED | ingest-agent | pdfjs-dist extraction: per-page blocks, offsets/bbox, prose vs table, table rows with repeated headers, scanned-page flag | T4 | One prose PDF and one table PDF produce page-accurate blocks; scanned page flagged | — |
-| T6 | P0 | NOT_STARTED | unassigned | Chunking + OpenRouter embeddings → `chunks` rows; status machine to `ready`; active-version flip | T5 | Ingestion ends `ready`; same model/dims for ingest and query; failure → `failed` | — |
-| T7 | P0 | IN_PROGRESS | integrator | Retrieval + grounded answer + validated citations + refusal gate; library-wide and per-document scope (D-011) | T6 | Answer cites real chunk/page; scope toggle changes retrieval set; unanswerable question refuses; unknown chunk IDs dropped | retrieval/answer code written; citation unit tests pass; HTTP not yet run |
-| T8 | P0 | NOT_STARTED | unassigned | UI: signup/login, document list, upload with status, delete | T3,T4 | Journey works in browser; empty/loading/error states visible | — |
-| T9 | P0 | NOT_STARTED | unassigned | UI: chat with scope toggle (all documents / this document), answer, citation panel, "not found" state | T7,T8 | Toggle changes scope; citation opens correct document/page/snippet; refusal renders clearly | — |
-| T10 | P0 | NOT_STARTED | unassigned | Version replacement: invalidate active on upload, index independently, activate on success, visible failure + retry | T6,T9 | v2 answer replaces v1; v1-only phrase returns nothing; failure surfaced | — |
-| T11 | P0 | NOT_STARTED | unassigned | Deletion + cleanup queue: storage keys captured, cascade delete, unlink retry, idempotent, non-enumerating | T10 | Deleted doc unreachable immediately; second delete 204; cleanup row retried | — |
-| T12 | P0 | NOT_STARTED | unassigned | Security tests: cross-user isolation, prompt-injection PDF, stale-version, deletion, auth on write routes | T7,T10,T11 | Tests fail if any invariant breaks; canary document does not change behaviour | — |
-| T13 | P0 | NOT_STARTED | unassigned | README + AI disclosure + incremental commit history | all P0 | README has run/how/decisions/omissions/risks/AI-setup/mistake; history shows stages | — |
+| T3 | P0 | DONE | integrator | Auth: scrypt hash, opaque session token (hash stored), httpOnly cookie, signup/login/logout/me, auth middleware | T2 | Anonymous API call → 401; login persists across refresh; logout revokes | HTTP tests: signup/login/logout/me, anonymous 401, duplicate email 409, wrong password 401 (4 API tests pass) |
+| T4 | P0 | DONE | integrator | Upload + private storage: multipart PDF, size/type checks, generated storage key, version row `processing` | T3 | PDF stored outside `public/`; only owner can download; bad type rejected | smoke: upload table.pdf stored privately, owner-only status/download, version row processing→ready |
+| T5 | P0 | DONE | ingest-agent | pdfjs-dist extraction: per-page blocks, offsets/bbox, prose vs table, table rows with repeated headers, scanned-page flag | T4 | One prose PDF and one table PDF produce page-accurate blocks; scanned page flagged | 4 ingest tests pass; brief + table fixtures extract page-accurate blocks; scanned pages flagged |
+| T6 | P0 | DONE | ingest-agent | Chunking + OpenRouter embeddings → `chunks` rows; status machine to `ready`; active-version flip | T5 | Ingestion ends `ready`; same model/dims for ingest and query; failure → `failed` | smoke: 2 pages, active version 1, embeddings 1536-d, failed version leaves active null |
+| T7 | P0 | DONE | integrator | Retrieval + grounded answer + validated citations + refusal gate; library-wide and per-document scope (D-011) | T6 | Answer cites real chunk/page; scope toggle changes retrieval set; unanswerable question refuses; unknown chunk IDs dropped | smoke: grounded answer cites page 2; absent question refuses; per-document scope works |
+| T8 | P0 | DONE | frontend-agent | UI: signup/login, document list, upload with status, delete | T3,T4 | Journey works in browser; empty/loading/error states visible | web build + lint + browser pass: signup, upload→Ready, delete, replace control |
+| T9 | P0 | DONE | frontend-agent | UI: chat with scope toggle (all documents / this document), answer, citation panel, "not found" state | T7,T8 | Toggle changes scope; citation opens correct document/page/snippet; refusal renders clearly | browser: 499 USD answer, citation drawer page 2; frontend agent verified refusal and toggle |
+| T10 | P0 | DONE | integrator | Version replacement: invalidate active on upload, index independently, activate on success, visible failure + retry | T6,T9 | v2 answer replaces v1; v1-only phrase returns nothing; failure surfaced | smoke: v1 30 days → v2 60 days, no stale 30; failed version path leaves doc inactive |
+| T11 | P0 | DONE | integrator | Deletion + cleanup queue: storage keys captured, cascade delete, unlink retry, idempotent, non-enumerating | T10 | Deleted doc unreachable immediately; second delete 204; cleanup row retried | smoke: 204 delete, repeat delete safe, deleted content not retrievable; cleanup_queue rows written |
+| T12 | P0 | DONE | integrator | Security tests: cross-user isolation, prompt-injection PDF, stale-version, deletion, auth on write routes | T7,T10,T11 | Tests fail if any invariant breaks; canary document does not change behaviour | smoke: injection PDF does not change behaviour or leak; cross-tenant 404 and zero retrieval |
+| T13 | P0 | DONE | integrator | README + AI disclosure + incremental commit history | all P0 | README has run/how/decisions/omissions/risks/AI-setup/mistake; history shows stages | README complete; 3 Conventional Commits; no secrets tracked |
 | T14 | P0 | NOT_STARTED | unassigned | Demo video (2–3 min) + full acceptance pass | T13 | Signup→upload→ask→cite→replace→delete recorded and reproducible | — |
 | T15 | P1 | DEFERRED | unassigned | RLS defense-in-depth on documents/chunks; rate limits; per-user quotas | T11 | RLS policies deny cross-user reads under a test role | — |
 
 ## Blocked
 
-None. T1 is `READY` but gated on explicit user authorization.
+None. T8/T9 depend on the frontend agent; T1 waits on a full `npm run dev` pass after the UI lands.
 
 ## Needs review
 
-None yet.
+- Ingestion (T5/T6): `section-reviewer` running; targeted bugs go to `bug-fixer`, then re-verified.
+- Frontend (T8/T9): integrator browser pass done; optional section review before final.
 
 ## Known bugs and limitations
 
@@ -48,11 +49,12 @@ D-001 Postgres+pgvector · D-002 OpenRouter embeddings+chat · D-003 opaque sess
 
 ## Next verification command
 
-`npm run dev` — does not exist until T1 completes.
+`node scripts/smoke.mjs` (passing) and `npm run dev` + browser pass (passing). Next: record the demo video.
 
 ## Files recently changed
 
-- `AGENTS.md`, `STATE.md`
+- `AGENTS.md`, `STATE.md`, `README.md`
+- `server/src/**`, `server/migrations/001_init.sql`, `server/test/**`, `scripts/smoke.mjs`, `fixtures/*.pdf`
 - `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE_NOTES.md`, `docs/DECISIONS.md`, `docs/OPEN_QUESTIONS.md`, `docs/QUALITY_CHECKLIST.md`, `docs/AI_WORKFLOW.md`
 - `.opencode/commands/handoff.md`
 - `opencode.json` (added `instructions: ["STATE.md"]`)
