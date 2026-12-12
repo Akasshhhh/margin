@@ -24,7 +24,7 @@ T1–T13 complete and verified. Ingestion section review in flight; final accept
 | T10 | P0 | DONE | integrator | Version replacement: invalidate active on upload, index independently, activate on success, visible failure + retry | T6,T9 | v2 answer replaces v1; v1-only phrase returns nothing; failure surfaced | smoke: v1 30 days → v2 60 days, no stale 30; failed version path leaves doc inactive |
 | T11 | P0 | DONE | integrator | Deletion + cleanup queue: storage keys captured, cascade delete, unlink retry, idempotent, non-enumerating | T10 | Deleted doc unreachable immediately; second delete 204; cleanup row retried | smoke: 204 delete, repeat delete safe, deleted content not retrievable; assistant messages derived from the document are removed; cleanup_queue rows written |
 | T12 | P0 | DONE | integrator | Security tests: cross-user isolation, prompt-injection PDF, stale-version, deletion, auth on write routes | T7,T10,T11 | Tests fail if any invariant breaks; canary document does not change behaviour | smoke: injection PDF does not change behaviour or leak; cross-tenant 404 and zero retrieval |
-| T13 | P0 | DONE | integrator | README + AI disclosure + incremental commit history | all P0 | README has run/how/decisions/omissions/risks/AI-setup/mistake; history shows stages | README complete; Conventional Commits by milestone; no secrets tracked |
+| T13 | P0 | DONE | integrator | README + AI disclosure + incremental commit history | all P0 | README has run/how/decisions/omissions/risks/AI-setup/mistake; history shows stages | README complete; Conventional Commits by milestone; no secrets tracked; `docs/REQUIREMENTS.md` statuses synced |
 | T14 | P0 | NOT_STARTED | unassigned | Demo video (2–3 min) + full acceptance pass | T13 | Signup→upload→ask→cite→replace→delete recorded and reproducible | — |
 | T15 | P1 | DEFERRED | unassigned | RLS defense-in-depth on documents/chunks; rate limits; per-user quotas | T11 | RLS policies deny cross-user reads under a test role | — |
 | T16 | P0 | DONE | integrator | Review findings: transactional cleanup queue + referenced-path guard, boot sweep, retry endpoint, `for update` on replacement, scoped retrieval uncapped, single refusal gate, atomic chat writes, citation active-version predicate, indexes, `embedding_model`, retry/backoff, `release(err)` | T11 | All findings closed with tests; 30/30 tests + smoke pass | `f29c472` |
@@ -70,7 +70,7 @@ Senior-engineer and tech-lead reviews are in `reviews/architecture-review-2026-1
 
 ## Next verification command
 
-`npm run verify` (30/30) and `node scripts/smoke.mjs` (19 checks, passing). Next: frontend redesign (T18), then the demo video (T14).
+`npm run verify` (server typecheck + 30/30 tests + web typecheck) and `node scripts/smoke.mjs` (19 checks). Next: frontend redesign (T18), then the demo video (T14).
 
 ## Files recently changed
 

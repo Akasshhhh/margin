@@ -6,6 +6,7 @@
     "dev": "node scripts/dev.mjs",
     "migrate": "npm --prefix server run migrate",
     "test": "npm --prefix server test",
-    "verify": "npm --prefix server run typecheck && npm --prefix server test"
+    "verify": "npm --prefix server run typecheck && npm --prefix server test && npm --prefix web exec tsc -- --noEmit",
+    "lint": "npm --prefix web run lint"
   }
 }

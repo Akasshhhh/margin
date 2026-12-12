@@ -49,7 +49,7 @@ Only user-approved decisions. Do not add entries without explicit approval.
 **Decision:** Revoke retrieval immediately. Delete document records, versions, extracted text, chunks, embeddings and associated citations, and account for persisted assistant messages/cached content derived from deleted documents. Capture storage keys and insert durable `cleanup_queue` entries **before** cascading DB deletes. Attempt physical file deletion; retry failures. Idempotent: repeated deletion never reveals whether another user's document exists.
 **Reason:** "When I delete something, I expect it to be gone" and non-enumerating privacy.
 **Alternatives considered:** Soft delete + purge worker.
-**Consequences:** Cleanup may lag file removal; queue rows make the lag visible and retryable.
+**Consequences:** Cleanup may lag file removal; queue rows make the lag visible and retryable. A repeated delete returns 404, the same as an unknown document, so it cannot be used to probe for another user's documents.
 
 ## D-007 · Defer streaming
 
