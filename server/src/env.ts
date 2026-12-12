@@ -13,7 +13,7 @@ export const env = {
   embeddingDimensions: num(process.env.EMBEDDING_DIMENSIONS, 1536),
   chatModel: process.env.CHAT_MODEL ?? "openai/gpt-4.1-mini",
   // Hard floor: below this, do not call the model at all.
-  similarityFloor: num(process.env.RAG_SIMILARITY_FLOOR, 0.2),
+  similarityFloor: num(process.env.RAG_SIMILARITY_FLOOR, 0.1),
   topK: num(process.env.RAG_TOP_K, 8),
   maxPerDocument: num(process.env.RAG_MAX_PER_DOCUMENT, 4),
   // How long a chat request waits for a document that is mid-reindex.

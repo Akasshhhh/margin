@@ -2,6 +2,8 @@ import { query } from "../db.js";
 import { embedTexts } from "../ai.js";
 import { env } from "../env.js";
 
+export type MatchKind = "vector" | "lexical" | "both";
+
 export type RetrievedChunk = {
   chunkId: string;
   documentId: string;
@@ -9,6 +11,7 @@ export type RetrievedChunk = {
   page: number;
   content: string;
   similarity: number;
+  matchedBy?: MatchKind;
 };
 
 type Row = {
@@ -17,8 +20,64 @@ type Row = {
   name: string;
   page: number;
   content: string;
-  similarity: string | number;
+  similarity?: string | number;
 };
+
+const POOL = () => env.topK * 5;
+
+function mapRow(row: Row, similarity: number): RetrievedChunk {
+  return {
+    chunkId: row.id,
+    documentId: row.document_id,
+    documentName: row.name,
+    page: row.page,
+    content: row.content,
+    similarity,
+  };
+}
+
+/**
+ * Reciprocal-rank fusion. Dense vectors miss short lexical queries ("phone",
+ * an invoice number, an exact figure) because one long chunk dilutes them;
+ * full-text search catches those. Fusing by rank keeps both arms comparable
+ * without having to calibrate two score scales.
+ */
+export function rrfFuse(
+  vector: RetrievedChunk[],
+  lexical: RetrievedChunk[],
+  limit: number,
+  k = 60,
+): RetrievedChunk[] {
+  const fused = new Map<string, { chunk: RetrievedChunk; score: number; kinds: Set<MatchKind> }>();
+
+  vector.forEach((chunk, index) => {
+    fused.set(chunk.chunkId, {
+      chunk: { ...chunk, matchedBy: "vector" },
+      score: 1 / (k + index + 1),
+      kinds: new Set<MatchKind>(["vector"]),
+    });
+  });
+
+  lexical.forEach((chunk, index) => {
+    const existing = fused.get(chunk.chunkId);
+    if (existing) {
+      existing.score += 1 / (k + index + 1);
+      existing.kinds.add("lexical");
+      existing.chunk.matchedBy = "both";
+    } else {
+      fused.set(chunk.chunkId, {
+        chunk: { ...chunk, matchedBy: "lexical" },
+        score: 1 / (k + index + 1),
+        kinds: new Set<MatchKind>(["lexical"]),
+      });
+    }
+  });
+
+  return [...fused.values()]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map((entry) => entry.chunk);
+}
 
 export async function retrieveChunks(args: {
   userId: string;
@@ -26,50 +85,54 @@ export async function retrieveChunks(args: {
   question: string;
 }): Promise<RetrievedChunk[]> {
   const [embedding] = await embedTexts([args.question]);
-  const params: unknown[] = [args.userId, JSON.stringify(embedding), env.embeddingModel];
-  let documentFilter = "";
+  const base: unknown[] = [args.userId, JSON.stringify(embedding), env.embeddingModel];
+  let scope = "";
   if (args.documentId) {
-    params.push(args.documentId);
-    documentFilter = " and d.id = $4";
+    base.push(args.documentId);
+    scope = " and d.id = $4";
   }
-  const result = await query<Row>(
+
+  const vector = await query<Row>(
     `select c.id, c.document_id, d.name, c.page, c.content,
             1 - (c.embedding <=> $2::vector) as similarity
        from chunks c
        join documents d on d.id = c.document_id and d.active_version_id = c.version_id
        join document_versions v on v.id = c.version_id and v.status = 'ready'
       where d.user_id = $1
-        and c.embedding_model = $3${documentFilter}
+        and c.embedding_model = $3${scope}
       order by c.embedding <=> $2::vector
-      limit ${env.topK * 3}`,
-    params,
+      limit ${POOL()}`,
+    base,
   );
-  const mapped = result.rows.map((row) => ({
-    chunkId: row.id,
-    documentId: row.document_id,
-    documentName: row.name,
-    page: row.page,
-    content: row.content,
-    similarity: Number(row.similarity),
-  }));
 
-  return selectChunks(mapped, {
-    scoped: Boolean(args.documentId),
-    limit: env.topK,
-    maxPerDocument: env.maxPerDocument,
-  });
-}
+  // Lexical arm: exact tokens, figures, emails, phone numbers.
+  const lexicalParams = [args.userId, args.question];
+  let lexicalScope = "";
+  if (args.documentId) {
+    lexicalParams.push(args.documentId);
+    lexicalScope = " and d.id = $3";
+  }
+  const lexical = await query<Row>(
+    `select c.id, c.document_id, d.name, c.page, c.content
+       from chunks c
+       join documents d on d.id = c.document_id and d.active_version_id = c.version_id
+       join document_versions v on v.id = c.version_id and v.status = 'ready'
+      where d.user_id = $1
+        and to_tsvector('english', c.content) @@ websearch_to_tsquery('english', $2)${lexicalScope}
+      order by ts_rank(to_tsvector('english', c.content), websearch_to_tsquery('english', $2)) desc
+      limit ${POOL()}`,
+    lexicalParams,
+  );
 
-/**
- * Scoped to one document there is nothing to diversify: a per-document cap
- * would silently reduce topK from 8 to 4.
- */
-export function selectChunks<T extends { documentId: string }>(
-  chunks: T[],
-  opts: { scoped: boolean; limit: number; maxPerDocument: number },
-): T[] {
-  if (opts.scoped) return chunks.slice(0, opts.limit);
-  return diversify(chunks, opts.limit, opts.maxPerDocument);
+  const mappedVector = vector.rows.map((row) => mapRow(row, Number(row.similarity)));
+  const mappedLexical = lexical.rows.map((row) => mapRow(row, 0));
+
+  const fused = rrfFuse(mappedVector, mappedLexical, env.topK * 3);
+
+  // Scoped to one document there is nothing to diversify: a per-document cap
+  // would silently reduce topK.
+  if (args.documentId) return fused.slice(0, env.topK);
+  return diversify(fused, env.topK, env.maxPerDocument);
 }
 
 // Keep the best chunks but cap how many come from one document, so a
@@ -89,4 +152,12 @@ export function diversify<T extends { documentId: string }>(
     if (out.length >= limit) break;
   }
   return out;
+}
+
+export function selectChunks<T extends { documentId: string }>(
+  chunks: T[],
+  opts: { scoped: boolean; limit: number; maxPerDocument: number },
+): T[] {
+  if (opts.scoped) return chunks.slice(0, opts.limit);
+  return diversify(chunks, opts.limit, opts.maxPerDocument);
 }

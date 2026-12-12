@@ -106,6 +106,55 @@ export function normalizeOutput(value: unknown): ModelOutput {
   return { answer, citations };
 }
 
+const STOP = new Set(
+  "the a an and or of to in for on at is are was were be been it its this that with as by from his her their their he she they".split(" "),
+);
+function tokens(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9@.+\/-]+/g, " ")
+    .split(" ")
+    .filter((t) => t.length > 1 && !STOP.has(t));
+}
+
+/**
+ * A chunk can hold fifteen topics; quoting its first 280 characters often shows
+ * text unrelated to the answer. Prefer the sentence that overlaps the answer.
+ */
+export function bestQuote(content: string, answer: string, maxLen = 280): string {
+  // Split on real boundaries first: chunks are full of newlines, and table rows
+  // use separators that never end in a full stop.
+  const parts = content
+    .split(/\n+|(?<=[.!?;])\s+/)
+    .map((part) => part.replace(/\s+/g, " ").trim())
+    .map((part) => part.replace(/^(?:\|\s*)+/, "").trim())
+    .filter((part) => part.replace(/[|•\s]/g, "").length > 2);
+
+  if (parts.length === 0) return content.replace(/\s+/g, " ").trim().slice(0, maxLen);
+  if (parts.length === 1) return parts[0].slice(0, maxLen);
+
+  const answerTokens = new Set(tokens(answer));
+  let bestIndex = 0;
+  let bestScore = -1;
+  parts.forEach((part, index) => {
+    const partTokens = tokens(part);
+    const overlap = partTokens.filter((t) => answerTokens.has(t)).length;
+    // Numbers and addresses are strong evidence even when the wording differs.
+    const distinctive = partTokens.filter((t) => /[0-9@]/.test(t) && answer.includes(t)).length;
+    const score = overlap + distinctive * 2;
+    if (score > bestScore) {
+      bestScore = score;
+      bestIndex = index;
+    }
+  });
+
+  if (bestScore <= 0) return parts[0].slice(0, maxLen);
+  const chosen = parts[bestIndex];
+  const previous = bestIndex > 0 ? `${parts[bestIndex - 1]} ` : "";
+  const combined = `${previous}${chosen}`.trim();
+  return (combined.length <= maxLen ? combined : chosen).slice(0, maxLen);
+}
+
 export function resolveCitations(chunks: RetrievedChunk[], output: ModelOutput): Citation[] {
   const byId = new Map(chunks.map((c) => [c.chunkId, c]));
   const seen = new Set<string>();
@@ -120,7 +169,7 @@ export function resolveCitations(chunks: RetrievedChunk[], output: ModelOutput):
       documentId: chunk.documentId,
       documentName: chunk.documentName,
       page: chunk.page,
-      quote: chunk.content.replace(/\s+/g, " ").trim().slice(0, 280),
+      quote: bestQuote(chunk.content, output.answer ?? ""),
     });
   }
   return citations;
@@ -138,15 +187,17 @@ export async function answerQuestion(args: {
     question: args.searchQuery ?? args.question,
   });
 
-  const traceBase = {
-    topSimilarity: chunks[0]?.similarity ?? 0,
-    chunkCount: chunks.length,
-  };
+  const topSimilarity = Math.max(0, ...chunks.map((c) => c.similarity));
+  const lexicalHit = chunks.some((c) => c.matchedBy === "lexical" || c.matchedBy === "both");
+  const traceBase = { topSimilarity, chunkCount: chunks.length };
 
   if (chunks.length === 0) {
     return { answer: REFUSAL, citations: [], refused: true, reason: "no_documents", trace: { ...traceBase, repaired: false } };
   }
-  if (chunks[0].similarity < env.similarityFloor) {
+  // The floor is a last-resort guard against a totally unrelated question. A
+  // lexical hit (an exact figure, an email, a name) is evidence even when the
+  // chunk is long enough to dilute its embedding.
+  if (topSimilarity < env.similarityFloor && !lexicalHit) {
     return { answer: REFUSAL, citations: [], refused: true, reason: "low_similarity", trace: { ...traceBase, repaired: false } };
   }
 
