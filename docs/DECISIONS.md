@@ -104,4 +104,12 @@ Only user-approved decisions. Do not add entries without explicit approval.
 **Date:** 2026-12-13
 **Decision:** Remove `RAG_SIMILARITY_THRESHOLD`; keep `RAG_SIMILARITY_FLOOR` (0.2) as the pre-LLM gate and keep server-side citation validation as the post-LLM gate. `RAG_MAX_PER_DOCUMENT` (4) and `RAG_READY_WAIT_MS` become explicit settings.
 **Reason:** The 0.35 threshold was read but never used while the README claimed it gated answers. A knob that lies is worse than no knob; two thresholds plus a citation check was three overlapping refusal paths.
-**Consequences:** Retrieval-side abstention is a single calibrated floor. Answers without valid evidence still fail closed after the model call.
+**Consequences:** Retrieval-side abstention is a single calibrated floor. Answers without valid evidence still fail closed after the model call. The floor was lowered from 0.2 to 0.1 after measuring that a true answer ("how can I contact him", 0.192) sat below it while an unanswerable question scored higher.
+
+## D-014 · Hybrid retrieval (vector + full-text, RRF)
+
+**Date:** 2026-12-13
+**Decision:** Keep the vector arm, add a Postgres full-text arm (`websearch_to_tsquery` + `ts_rank`), and fuse with reciprocal-rank fusion at k=60. Each chunk records how it matched (`vector` / `lexical` / `both`). The floor is waived when a lexical hit exists.
+**Reason:** Short lexical lookups (phone, email, an exact figure, a name) score 0.14–0.19 against 700-character chunks, so dense-only retrieval refused answers that were verbatim in the document.
+**Alternatives considered:** lowering the floor alone (admits noise without fixing the miss); a separate lexical store (unnecessary when Postgres already has FTS).
+**Consequences:** Two queries per question instead of one; both are indexed scans at this scale. Ranking is no longer purely semantic, so a lexical hit can outrank a semantically closer chunk — acceptable, and the answer still needs a resolved citation.

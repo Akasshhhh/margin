@@ -30,7 +30,7 @@ The Next app rewrites `/api/*` to Express, so the session cookie stays same-orig
 2. **Upload** — the PDF is written to private disk under `server/uploads/` with a generated name. A version row is created as `processing`.
 3. **Extract** — PDF.js reads text items page by page with coordinates. Lines are rebuilt by y-position; table rows by column gaps. Every table chunk carries its table heading, so a numeric question is matched to the right table (for example income tax vs the Earned Income Credit table). Every chunk keeps its page, offsets and a content type (`prose`/`table`).
 4. **Chunk + embed** — ~700 tokens with 15% overlap, never crossing pages. Table chunks repeat their header row and never split a row. Embeddings are stored in `chunks.embedding vector(1536)`.
-5. **Ask** — follow-ups are rewritten into standalone queries from the conversation, embedded with the same model, retrieved with cosine similarity across all your ready documents (or one, with the toggle) with a per-document cap, then answered from the excerpts. The prompt always carries the authoritative document list.
+5. **Ask** — follow-ups are rewritten into standalone queries, then retrieval runs two arms: vector similarity (OpenRouter embeddings, same model as ingestion) and Postgres full-text search for exact tokens like figures, emails and phone numbers. The arms are fused by reciprocal rank, capped per document, and answered from the excerpts. The prompt always carries the authoritative document list.
 6. **Citations** — the model may only return `chunk_id`s. The server checks each ID was in that request's retrieved set, belongs to you and to the active version, then resolves page and quote from the database. Model-written pages or quotes are ignored.
 
 ## Guarantees and how they are tested
@@ -40,7 +40,8 @@ The Next app rewrites `/api/*` to Express, so the session cookie stays same-orig
 | Tenant isolation | `user_id` in every document/chunk/conversation/citation query; ownership miss returns 404 |
 | No stale versions | `documents.active_version_id` is the only retrieval gate; replacement nulls it and re-activates only after successful indexing |
 | Visible failure | A failed replacement leaves the document inactive with `status=failed` and a retry path; it never answers from the superseded version |
-| Grounded answers | A similarity floor (`RAG_SIMILARITY_FLOOR`) refuses before the model is called; an answer without a resolved citation is refused as well |
+| Grounded answers | A low similarity floor plus "no lexical match" refuses before the model is called; an answer without a resolved citation is refused as well |
+| Citations point at the right evidence | The quoted excerpt is the sentence in the chunk that matches the answer, not the chunk's first 280 characters |
 | Prompt injection | Excerpts are delimited and labelled untrusted; the answer path has no tools; citations are validated server-side |
 | Real deletion | Queue rows and the DB cascade share one transaction, the worker refuses to unlink a path a live version still references, derived assistant messages are removed, and a second delete is idempotent |
 | No wedged documents | A version left `processing` by a crash is marked failed at startup, and `POST /api/documents/:id/retry` re-runs ingestion |
