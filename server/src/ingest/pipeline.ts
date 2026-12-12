@@ -10,6 +10,46 @@ export type { ChunkInput } from "./chunk.js";
 export { chunkPages } from "./chunk.js";
 export { extractPages } from "./extract.js";
 
+type Superseded = { id: string; storage_path: string };
+
+/**
+ * Once a version is active, older versions keep their metadata (audit) but
+ * lose their chunks and file. The queue row and the cleared storage_path are
+ * written in the same transaction, so the cleanup worker can delete the file
+ * without ever racing a live reference.
+ */
+export async function retireSuperseded(
+  client: {
+    query: (text: string, params?: unknown[]) => Promise<{ rowCount: number | null; rows?: unknown[] }>;
+  },
+  documentId: string,
+  keepVersionNumber: number,
+): Promise<number> {
+  const older = (await client.query(
+    `select id, storage_path
+       from document_versions
+      where document_id = $1 and version < $2 and storage_path is not null`,
+    [documentId, keepVersionNumber],
+  )) as { rows?: Superseded[] };
+  const rows = older.rows ?? [];
+  if (rows.length === 0) return 0;
+
+  for (const row of rows) {
+    await client.query("insert into cleanup_queue(storage_path) values ($1)", [row.storage_path]);
+  }
+  await client.query("delete from chunks where document_id = $1 and version_id in (select id from document_versions where document_id = $1 and version < $2)", [
+    documentId,
+    keepVersionNumber,
+  ]);
+  await client.query(
+    `update document_versions
+        set status = 'superseded', storage_path = null, error = null
+      where document_id = $1 and version < $2`,
+    [documentId, keepVersionNumber],
+  );
+  return rows.length;
+}
+
 export async function activateIfLatest(
   client: { query: (text: string, params?: unknown[]) => Promise<{ rowCount: number | null }> },
   documentId: string,
@@ -49,17 +89,32 @@ export async function ingestVersion(versionId: string): Promise<void> {
   const version = result.rows[0];
   if (!version) throw new Error(`Version ${versionId} not found`);
 
+  const startedAt = Date.now();
+  const stageTimings: Record<string, number> = {};
+  let stage = "load";
+
   try {
     const buffer = await readFile(version.storage_path);
+    stage = "extract";
+    const extractStart = Date.now();
     const { pageCount, warnings, pages } = await extractPages(buffer, env.maxPdfPages);
+    stageTimings.extract = Date.now() - extractStart;
+    stage = "chunk";
+    const chunkStart = Date.now();
     const chunks = chunkPages(pages);
+    stageTimings.chunk = Date.now() - chunkStart;
     if (chunks.length === 0) throw new Error("No extractable text found in PDF");
 
+    stage = "embed";
+    const embedStart = Date.now();
     const embeddings = await embedTexts(chunks.map((chunk) => chunk.content));
+    stageTimings.embed = Date.now() - embedStart;
     if (embeddings.length !== chunks.length) {
       throw new Error(`Embedding count mismatch: ${embeddings.length} for ${chunks.length} chunks`);
     }
 
+    stage = "commit";
+    const commitStart = Date.now();
     await withTransaction(async (client) => {
       await client.query(`delete from chunks where version_id = $1`, [versionId]);
 
@@ -99,8 +154,30 @@ export async function ingestVersion(versionId: string): Promise<void> {
         throw new Error("Version was superseded or removed while indexing");
       }
 
-      await activateIfLatest(client, version.document_id, versionId, version.version);
+      const activated = await activateIfLatest(
+        client,
+        version.document_id,
+        versionId,
+        version.version,
+      );
+      if (activated) {
+        const retired = await retireSuperseded(client, version.document_id, version.version);
+        if (retired > 0) console.log(`[ingest] retired ${retired} superseded version(s)`);
+      }
     });
+    stageTimings.commit = Date.now() - commitStart;
+
+    console.log(
+      JSON.stringify({
+        event: "ingest.ready",
+        versionId,
+        documentId: version.document_id,
+        pages: pageCount,
+        chunks: chunks.length,
+        ms: Date.now() - startedAt,
+        stages: stageTimings,
+      }),
+    );
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     try {
@@ -113,6 +190,17 @@ export async function ingestVersion(versionId: string): Promise<void> {
       // 'processing' and the boot sweep will reconcile it on restart.
       console.error("[ingest] could not record failure", versionId, updateErr);
     }
+    console.error(
+      JSON.stringify({
+        event: "ingest.failed",
+        versionId,
+        documentId: version.document_id,
+        stage,
+        error: message.slice(0, 200),
+        ms: Date.now() - startedAt,
+        stages: stageTimings,
+      }),
+    );
     throw err;
   }
 }

@@ -6,6 +6,16 @@ import { answerQuestion, REFUSAL } from "../rag/answer.js";
 import { rewriteQuestion } from "../rag/rewrite.js";
 import type { Citation, PendingDocument } from "../../../shared/types.js";
 
+const FILLER =
+  /^(ok|okay|hmm+|hm+|yur+|lol|lmao|ha+|yes|yep|yeah|no|nope|thanks|thank you|cool|nice|sure|huh+|ah+|oh+|uh+|um+|wtf|\.+|\?+|!+)$/i;
+
+/** "yurr" is not a question; answering it confidently reads as a hallucination. */
+export function isUnclear(message: string): boolean {
+  const trimmed = message.trim().replace(/[.!?,;:\s]+$/, "");
+  if (!/[a-z0-9]/i.test(trimmed)) return true;
+  return FILLER.test(trimmed);
+}
+
 type IndexingResponse = {
   status: "indexing";
   pendingDocuments: PendingDocument[];
@@ -89,6 +99,8 @@ chatRouter.post("/", async (req, res) => {
   const documentId = req.body?.documentId ? String(req.body.documentId) : null;
   const conversationIdInput = req.body?.conversationId ? String(req.body.conversationId) : null;
 
+  const startedAt = Date.now();
+
   if (!question || question.length > 2000) {
     res.status(400).json({ error: "Ask a question between 1 and 2000 characters" });
     return;
@@ -148,6 +160,30 @@ chatRouter.post("/", async (req, res) => {
     conversationId = created.rows[0].id;
   }
 
+  if (isUnclear(question)) {
+    const clarification =
+      'I didn\'t catch a question there. Ask something about the document — for example, "which companies did he work at?"';
+    await query("insert into messages(conversation_id, role, content) values ($1, 'user', $2)", [
+      conversationId,
+      question,
+    ]);
+    await query("insert into messages(conversation_id, role, content) values ($1, 'assistant', $2)", [
+      conversationId,
+      clarification,
+    ]);
+    console.log(
+      JSON.stringify({ event: "chat.clarified", conversationId, ms: Date.now() - startedAt }),
+    );
+    res.json({
+      status: "answered",
+      conversationId,
+      answer: clarification,
+      citations: [],
+      refused: true,
+    });
+    return;
+  }
+
   await query("insert into messages(conversation_id, role, content) values ($1, 'user', $2)", [
     conversationId,
     question,
@@ -162,7 +198,6 @@ chatRouter.post("/", async (req, res) => {
     .slice(1)
     .reverse();
   const searchQuery = await rewriteQuestion(history, question);
-  const startedAt = Date.now();
 
   let result;
   try {
