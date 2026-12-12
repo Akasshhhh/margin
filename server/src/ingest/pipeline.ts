@@ -10,6 +10,25 @@ export type { ChunkInput } from "./chunk.js";
 export { chunkPages } from "./chunk.js";
 export { extractPages } from "./extract.js";
 
+export async function activateIfLatest(
+  client: { query: (text: string, params?: unknown[]) => Promise<{ rowCount: number | null }> },
+  documentId: string,
+  versionId: string,
+  versionNumber: number,
+): Promise<boolean> {
+  const result = await client.query(
+    `update documents d
+        set active_version_id = $2, updated_at = now()
+      where d.id = $1
+        and not exists (
+          select 1 from document_versions newer
+           where newer.document_id = d.id and newer.version > $3
+        )`,
+    [documentId, versionId, versionNumber],
+  );
+  return (result.rowCount ?? 0) > 0;
+}
+
 type VersionRow = {
   id: string;
   document_id: string;
@@ -77,10 +96,7 @@ export async function ingestVersion(versionId: string): Promise<void> {
         [versionId, pageCount, JSON.stringify(warnings)],
       );
 
-      await client.query(
-        `update documents set active_version_id = $2, updated_at = now() where id = $1`,
-        [version.document_id, versionId],
-      );
+      await activateIfLatest(client, version.document_id, versionId, version.version);
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
