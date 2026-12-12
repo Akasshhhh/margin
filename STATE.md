@@ -68,10 +68,10 @@ User conversation `351cc925-…`: 8 of 10 turns refused. Root cause measured: ev
 
 ## Open items from the 2026-12-13 deep review
 
-- Superseded version chunks/files are retained forever (conflicts with D-005 audit retention) — needs a user decision.
-- ANN index (trigger: >50k chunks), per-stage ingest timings, CI: deferred.
-- Chunk size still ~2800 chars; section-aware splitting (~1200) would sharpen both retrieval and quotes.
-- The user's resume was re-indexed in place after the table-shape fix (now 2 prose chunks).
+- ANN index (trigger: >50k chunks) and CI: deferred by request.
+- Superseded versions are retired on activation (D-015); metadata kept, chunks and files removed.
+- Section-aware prose chunking shipped (D-016) after a measured comparison; resume now 7 topic chunks.
+- Unclear input gets a clarification instead of an answer (D-017).
 - Note: 5 documents (`table`, `prose`, `big`, `dense`, `huge`) were deleted from the user account during the redesign agent's browser pass; files are unrecoverable. The resume survived.
 
 ## Review follow-up (2026-12-13)
