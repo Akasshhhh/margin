@@ -27,6 +27,9 @@ T1–T13 complete and verified. Ingestion section review in flight; final accept
 | T13 | P0 | DONE | integrator | README + AI disclosure + incremental commit history | all P0 | README has run/how/decisions/omissions/risks/AI-setup/mistake; history shows stages | README complete; 10 Conventional Commits; no secrets tracked |
 | T14 | P0 | NOT_STARTED | unassigned | Demo video (2–3 min) + full acceptance pass | T13 | Signup→upload→ask→cite→replace→delete recorded and reproducible | — |
 | T15 | P1 | DEFERRED | unassigned | RLS defense-in-depth on documents/chunks; rate limits; per-user quotas | T11 | RLS policies deny cross-user reads under a test role | — |
+| T16 | P0 | DONE | integrator | Review findings: transactional cleanup queue + referenced-path guard, boot sweep, retry endpoint, `for update` on replacement, scoped retrieval uncapped, single refusal gate, atomic chat writes, citation active-version predicate, indexes, `embedding_model`, retry/backoff, `release(err)` | T11 | All findings closed with tests; 28/28 tests + smoke pass | `f29c472` |
+| T17 | P0 | DONE | integrator | Indexing-aware chat (D-012): wait ≤8s, `status:"indexing"` without persisting, `excludedDocuments`, `failed` + retry | T16 | Scoped question during reindex returns indexing then answers once ready | `f29c472`, `b137c1f` |
+| T18 | P0 | IN_PROGRESS | frontend-agent | Visual redesign (anti-slop) + indexing-state UI | T17 | Detector clean, build/lint/tsc pass, browser pass | — |
 
 ## Blocked
 
@@ -60,6 +63,10 @@ User conversation `351cc925-…`: 8 of 10 turns refused. Root cause measured: ev
 - 8 parallel chats + 2 uploads: all 200/201, 3.2s, no cross-document leakage.
 - Cleanup retry: forced failure recorded attempts=1, done_at NULL, error stored.
 - Fresh-copy `npm ci` + server typecheck + web build pass.
+
+## Review follow-up (2026-12-13)
+
+Senior-engineer and tech-lead reviews are in `reviews/architecture-review-2026-12-12.md` (gitignored). All P1/P2 findings are closed except D-005, which the user re-decided as D-012 rather than reversing.
 
 ## Next verification command
 
