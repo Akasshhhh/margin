@@ -32,6 +32,9 @@ T1–T13 complete and verified. Ingestion section review in flight; final accept
 | T18 | P0 | DONE | frontend-agent | Visual redesign (anti-slop) + indexing-state UI | T17 | Detector clean, build/lint/tsc pass, browser pass | `2b35239`; detector 0 findings; chat verified live |
 | T19 | P0 | DONE | integrator | Strict answer schema + tolerant citation normalisation + refusal-reason logging (conversation 59a0e02f root cause) | T17 | Resume questions answer with citations; refused answers log a reason | `e96828f`; 4/5 probe questions now answer |
 | T20 | P0 | DONE | integrator | Oversize rejected before parsing, generation guard on version activation, table-shape heuristic, citations FK | T16 | 400-page PDF fails immediately; stale ingest cannot activate; resume extracts as prose | `80fc9cd`; migration 003 applied |
+| T21 | P0 | DONE | integrator | Hybrid retrieval (vector + FTS, RRF), floor 0.1 with lexical waiver, answer-matched quotes, larger pool | T19 | Contact/email/CGPA questions answer with the matching sentence; unanswerable still refused | `5e3e6e0`; 38/38 tests, smoke 19/19 |
+| T22 | P0 | DONE | integrator | Superseded versions retired on activation, section-aware prose chunking (measured), clarification gate, ingest stage timings | T20 | Old chunks/files removed; top-1 retrieval 13/15 → 14/15; "yurr" clarifies | `a38a4c0`; D-015/016/017 |
+| T23 | P0 | IN_PROGRESS | frontend-agent | Single-pane workspace: one route, document rail, upload→auto-chat, upload from chat, wider reading column | T18 | No tabs; upload auto-selects and focuses the composer when ready; dropzone on first run | — |
 
 ## Blocked
 
