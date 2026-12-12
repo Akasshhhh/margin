@@ -177,6 +177,12 @@ export function ChatView() {
 
   const closeCitation = useCallback(() => setSelectedCitation(null), []);
 
+  const resetConversation = useCallback(() => {
+    setMessages([]);
+    setConversationId(null);
+    setChatError("");
+  }, []);
+
   async function submit(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
     const trimmed = question.trim();
@@ -267,6 +273,7 @@ export function ChatView() {
             type="button"
             aria-pressed={scope === "all"}
             onClick={() => {
+              if (scope !== "all") resetConversation();
               setScope("all");
               setChatError("");
             }}
@@ -283,6 +290,7 @@ export function ChatView() {
             aria-pressed={scope === "document"}
             disabled={readyDocuments.length === 0}
             onClick={() => {
+              if (scope !== "document") resetConversation();
               setScope("document");
               setChatError("");
             }}
@@ -303,7 +311,10 @@ export function ChatView() {
                 Document
                 <select
                   value={documentId}
-                  onChange={(event) => setDocumentId(event.target.value)}
+                  onChange={(event) => {
+                    resetConversation();
+                    setDocumentId(event.target.value);
+                  }}
                   className="field max-w-[17rem] py-1.5 text-sm"
                 >
                   {readyDocuments.map((document) => (
