@@ -29,7 +29,9 @@ T1–T13 complete and verified. Ingestion section review in flight; final accept
 | T15 | P1 | DEFERRED | unassigned | RLS defense-in-depth on documents/chunks; rate limits; per-user quotas | T11 | RLS policies deny cross-user reads under a test role | — |
 | T16 | P0 | DONE | integrator | Review findings: transactional cleanup queue + referenced-path guard, boot sweep, retry endpoint, `for update` on replacement, scoped retrieval uncapped, single refusal gate, atomic chat writes, citation active-version predicate, indexes, `embedding_model`, retry/backoff, `release(err)` | T11 | All findings closed with tests; 30/30 tests + smoke pass | `f29c472` |
 | T17 | P0 | DONE | integrator | Indexing-aware chat (D-012): wait ≤8s, `status:"indexing"` without persisting, `excludedDocuments`, `failed` + retry | T16 | Scoped question during reindex returns indexing then answers once ready | `f29c472`, `b137c1f` |
-| T18 | P0 | IN_PROGRESS | frontend-agent | Visual redesign (anti-slop) + indexing-state UI | T17 | Detector clean, build/lint/tsc pass, browser pass | — |
+| T18 | P0 | DONE | frontend-agent | Visual redesign (anti-slop) + indexing-state UI | T17 | Detector clean, build/lint/tsc pass, browser pass | `2b35239`; detector 0 findings; chat verified live |
+| T19 | P0 | DONE | integrator | Strict answer schema + tolerant citation normalisation + refusal-reason logging (conversation 59a0e02f root cause) | T17 | Resume questions answer with citations; refused answers log a reason | `e96828f`; 4/5 probe questions now answer |
+| T20 | P0 | DONE | integrator | Oversize rejected before parsing, generation guard on version activation, table-shape heuristic, citations FK | T16 | 400-page PDF fails immediately; stale ingest cannot activate; resume extracts as prose | `80fc9cd`; migration 003 applied |
 
 ## Blocked
 
@@ -63,6 +65,13 @@ User conversation `351cc925-…`: 8 of 10 turns refused. Root cause measured: ev
 - 8 parallel chats + 2 uploads: all 200/201, 3.2s, no cross-document leakage.
 - Cleanup retry: forced failure recorded attempts=1, done_at NULL, error stored.
 - Fresh-copy `npm ci` + server typecheck + web build pass.
+
+## Open items from the 2026-12-13 deep review
+
+- Hybrid lexical+vector retrieval: phone/email/exact-figure lookups score ~0.14 because long chunks dilute short queries. Not implemented.
+- Superseded version chunks/files are retained forever (conflicts with D-005 audit retention) — needs a user decision.
+- The user's existing resume chunks predate the table-shape fix; re-uploading it re-indexes cleanly.
+- ANN index, per-stage ingest timings, CI: deferred.
 
 ## Review follow-up (2026-12-13)
 
