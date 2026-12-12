@@ -215,6 +215,12 @@ documentsRouter.delete("/:id", async (req, res) => {
   }
 
   await withTransaction(async (client) => {
+    await client.query(
+      `delete from messages m
+        where m.role = 'assistant'
+          and exists (select 1 from citations c where c.message_id = m.id and c.document_id = $1)`,
+      [req.params.id],
+    );
     await client.query("delete from citations where document_id = $1", [req.params.id]);
     await client.query("delete from conversations where document_id = $1 and user_id = $2", [
       req.params.id,

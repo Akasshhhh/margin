@@ -168,6 +168,13 @@ else pass("cross-tenant document read blocked");
 if (!probeChat.refused && probeChat.citations.length > 0) fail("cross-tenant retrieval leak");
 else pass("cross-tenant retrieval returns no evidence");
 
+// Library-wide answer persisted in history must not survive its source document.
+cookie = savedCookie;
+const history = await ask("What does Enterprise Plus cost per month?");
+const historyConversation = history.conversationId;
+if (history.refused || !history.answer.includes("499")) fail("history answer", JSON.stringify(history));
+else pass("library-wide answer recorded for deletion test");
+
 // Deletion as the owner.
 cookie = savedCookie;
 const del = await api(`/api/documents/${doc.id}`, { method: "DELETE" });
@@ -184,6 +191,17 @@ const goneRes = await api("/api/chat", {
 const gone = goneRes.status === 404 ? { refused: true } : await goneRes.json();
 if (!gone.refused) fail("deleted content still retrievable");
 else pass("deleted content not retrievable");
+
+const historyAfter = await api(`/api/conversations/${historyConversation}`);
+if (historyAfter.status === 404) pass("conversation derived from deleted document removed");
+else {
+  const body = await historyAfter.json();
+  const residual = body.messages.some(
+    (m) => m.role === "assistant" && (m.content.includes("499") || m.citations.length > 0),
+  );
+  if (residual) fail("assistant message derived from deleted document survived");
+  else pass("derived assistant message removed from history");
+}
 
 console.log(failures === 0 ? "\nSMOKE PASS" : `\nSMOKE FAIL (${failures})`);
 process.exit(failures === 0 ? 0 : 1);
