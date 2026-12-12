@@ -13,6 +13,7 @@ export const env = {
   embeddingDimensions: num(process.env.EMBEDDING_DIMENSIONS, 1536),
   chatModel: process.env.CHAT_MODEL ?? "openai/gpt-4.1-mini",
   similarityThreshold: num(process.env.RAG_SIMILARITY_THRESHOLD, 0.35),
+  similarityFloor: num(process.env.RAG_SIMILARITY_FLOOR, 0.2),
   topK: num(process.env.RAG_TOP_K, 8),
   maxUploadMb: num(process.env.MAX_UPLOAD_MB, 15),
   maxPdfPages: num(process.env.MAX_PDF_PAGES, 100),

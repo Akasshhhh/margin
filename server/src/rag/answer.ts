@@ -1,4 +1,5 @@
 import { chatJson } from "../ai.js";
+import { query } from "../db.js";
 import { env } from "../env.js";
 import { retrieveChunks } from "./retrieve.js";
 import type { RetrievedChunk } from "./retrieve.js";
@@ -15,6 +16,8 @@ const SYSTEM = [
   "Cite only chunk_id values that appear in the excerpts. Never invent chunk IDs, page numbers, quotes, or documents.",
   "Table excerpts start with TABLE: <title>. Match the asked quantity to that title; do not take a number from a different table (for example an Earned Income Credit table when the question asks about income tax). If no excerpt from the matching table is present, refuse.",
   "Return JSON only: {\"answer\": string, \"citations\": [{\"chunk_id\": string}]}.",
+  "For questions about which documents the user has (count, names, pages), use the document list, not the excerpts.",
+  "You may combine evidence from several documents. When the question compares documents, cite at least one chunk from each document you compare.",
   "Keep the answer under 180 words. Use at most 4 citations. The answer must not mention chunk IDs.",
 ].join(" ");
 
@@ -44,9 +47,14 @@ export async function answerQuestion(args: {
   userId: string;
   documentId?: string | null;
   question: string;
+  searchQuery?: string;
 }): Promise<AnswerResult> {
-  const chunks = await retrieveChunks(args);
-  if (chunks.length === 0 || chunks[0].similarity < env.similarityThreshold) {
+  const chunks = await retrieveChunks({
+    userId: args.userId,
+    documentId: args.documentId,
+    question: args.searchQuery ?? args.question,
+  });
+  if (chunks.length === 0 || chunks[0].similarity < env.similarityFloor) {
     return { answer: REFUSAL, citations: [], refused: true };
   }
 
@@ -57,9 +65,20 @@ export async function answerQuestion(args: {
     )
     .join("\n\n");
 
+  const documentList = (
+    await query<{ name: string; page_count: number | null }>(
+      `select d.name, v.page_count
+         from documents d join document_versions v on v.id = d.active_version_id
+        where d.user_id = $1 order by d.created_at`,
+      [args.userId],
+    )
+  ).rows
+    .map((d, i) => `${i + 1}. ${d.name} (${d.page_count ?? "?"} pages)`)
+    .join("\n");
+
   const parsed = await chatJson<ModelOutput>(
     SYSTEM,
-    `Question: ${args.question}\n\nDocument excerpts:\n\n${context}`,
+    `The user has these indexed documents:\n${documentList || "(none)"}\n\nQuestion: ${args.question}${args.searchQuery && args.searchQuery !== args.question ? `\n(Interpreted as: ${args.searchQuery})` : ""}\n\nDocument excerpts:\n\n${context}`,
   );
 
   const citations = resolveCitations(chunks, parsed);

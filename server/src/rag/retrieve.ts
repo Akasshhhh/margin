@@ -40,10 +40,10 @@ export async function retrieveChunks(args: {
        join document_versions v on v.id = c.version_id and v.status = 'ready'
       where d.user_id = $1${documentFilter}
       order by c.embedding <=> $2::vector
-      limit ${env.topK}`,
+      limit ${env.topK * 3}`,
     params,
   );
-  return result.rows.map((row) => ({
+  const mapped = result.rows.map((row) => ({
     chunkId: row.id,
     documentId: row.document_id,
     documentName: row.name,
@@ -51,4 +51,24 @@ export async function retrieveChunks(args: {
     content: row.content,
     similarity: Number(row.similarity),
   }));
+  return diversify(mapped, env.topK, 4);
+}
+
+// Keep the best chunks but cap how many come from one document, so a
+// comparison question still sees the other documents.
+export function diversify<T extends { documentId: string }>(
+  chunks: T[],
+  limit: number,
+  maxPerDocument: number,
+): T[] {
+  const perDocument = new Map<string, number>();
+  const out: T[] = [];
+  for (const chunk of chunks) {
+    const used = perDocument.get(chunk.documentId) ?? 0;
+    if (used >= maxPerDocument) continue;
+    perDocument.set(chunk.documentId, used + 1);
+    out.push(chunk);
+    if (out.length >= limit) break;
+  }
+  return out;
 }

@@ -2,6 +2,7 @@ import { Router } from "express";
 import { query } from "../db.js";
 import { requireAuth, userOf } from "../auth.js";
 import { answerQuestion } from "../rag/answer.js";
+import { rewriteQuestion } from "../rag/rewrite.js";
 
 export const chatRouter = Router();
 chatRouter.use(requireAuth);
@@ -52,7 +53,17 @@ chatRouter.post("/", async (req, res) => {
     question,
   ]);
 
-  const result = await answerQuestion({ userId: user.id, documentId, question });
+  const history = (
+    await query<{ role: "user" | "assistant"; content: string }>(
+      "select role, content from messages where conversation_id = $1 order by created_at desc limit 7",
+      [conversationId],
+    )
+  ).rows
+    .slice(1)
+    .reverse();
+  const searchQuery = await rewriteQuestion(history, question);
+
+  const result = await answerQuestion({ userId: user.id, documentId, question, searchQuery });
 
   const assistant = await query<{ id: string }>(
     "insert into messages(conversation_id, role, content) values ($1, 'assistant', $2) returning id",
