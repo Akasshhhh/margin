@@ -68,10 +68,11 @@ User conversation `351cc925-…`: 8 of 10 turns refused. Root cause measured: ev
 
 ## Open items from the 2026-12-13 deep review
 
-- Hybrid lexical+vector retrieval: phone/email/exact-figure lookups score ~0.14 because long chunks dilute short queries. Not implemented.
 - Superseded version chunks/files are retained forever (conflicts with D-005 audit retention) — needs a user decision.
-- The user's existing resume chunks predate the table-shape fix; re-uploading it re-indexes cleanly.
-- ANN index, per-stage ingest timings, CI: deferred.
+- ANN index (trigger: >50k chunks), per-stage ingest timings, CI: deferred.
+- Chunk size still ~2800 chars; section-aware splitting (~1200) would sharpen both retrieval and quotes.
+- The user's resume was re-indexed in place after the table-shape fix (now 2 prose chunks).
+- Note: 5 documents (`table`, `prose`, `big`, `dense`, `huge`) were deleted from the user account during the redesign agent's browser pass; files are unrecoverable. The resume survived.
 
 ## Review follow-up (2026-12-13)
 
