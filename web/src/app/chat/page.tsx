@@ -1,15 +1,6 @@
-import type { Metadata } from "next";
-import { AppShell } from "@/components/app-shell";
-import { ChatView } from "@/components/chat-view";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = {
-  title: "Chat",
-};
-
-export default function ChatPage() {
-  return (
-    <AppShell>
-      <ChatView />
-    </AppShell>
-  );
+// Old links keep working: the workspace is a single pane now.
+export default function ChatRedirect() {
+  redirect("/");
 }

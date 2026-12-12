@@ -1,42 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, errorMessage, isUnauthorized } from "@/lib/api";
 import type { AuthUser } from "@/lib/types";
 import { Spinner } from "./spinner";
 
-function NavLink({
-  href,
-  active,
-  children,
-}: {
-  href: string;
-  active: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <Link
-      href={href}
-      aria-current={active ? "page" : undefined}
-      className={`relative flex h-full items-center font-serif text-[15px] transition-colors ${
-        active ? "text-ink" : "text-ink-soft hover:text-ink"
-      }`}
-    >
-      {children}
-      {active && (
-        <span
-          aria-hidden="true"
-          className="absolute inset-x-0 -bottom-px h-px bg-accent"
-        />
-      )}
-    </Link>
-  );
-}
-
 export function AppShell({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [error, setError] = useState("");
   const [signingOut, setSigningOut] = useState(false);
@@ -111,46 +81,32 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="flex min-h-full flex-1 flex-col">
+    <div className="flex h-dvh flex-col overflow-hidden">
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50 focus:bg-surface focus:px-3 focus:py-2 focus:text-sm"
       >
         Skip to content
       </a>
-      <header className="sticky top-0 z-30 border-b border-rule bg-paper/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-14 max-w-6xl items-stretch gap-6 px-4 sm:px-8">
+      <header className="shrink-0 border-b border-rule bg-paper">
+        <div className="flex h-14 items-center gap-6 px-4 sm:px-6">
           <Link
             href="/"
-            className="flex items-center gap-2 font-serif text-[1.2rem] leading-none tracking-tight"
+            className="flex min-h-10 items-center gap-2 font-serif text-[1.2rem] leading-none tracking-tight"
           >
             ViralLens
-            <span
-              aria-hidden="true"
-              className="mt-0.5 h-1.5 w-1.5 bg-accent"
-            />
+            <span aria-hidden="true" className="mt-0.5 h-1.5 w-1.5 bg-accent" />
           </Link>
-          <nav
-            aria-label="Workspace"
-            className="flex items-stretch gap-5 text-[15px]"
-          >
-            <NavLink href="/" active={pathname === "/"}>
-              Library
-            </NavLink>
-            <NavLink href="/chat" active={pathname.startsWith("/chat")}>
-              Chat
-            </NavLink>
-          </nav>
           <div className="ml-auto flex min-w-0 items-center gap-3">
             <span
-              className="type-meta hidden max-w-[16rem] truncate !text-xs sm:block"
+              className="type-meta hidden max-w-[16rem] truncate sm:block"
               title={user.email}
             >
               {user.email}
             </span>
             <button
               type="button"
-              className="btn btn-quiet"
+              className="btn btn-quiet min-h-10"
               onClick={signOut}
               disabled={signingOut}
             >
@@ -161,23 +117,15 @@ export function AppShell({ children }: { children: ReactNode }) {
         {signOutError && (
           <p
             role="alert"
-            className="border-t border-danger/30 bg-accent-tint px-4 py-2 text-sm text-danger sm:px-8"
+            className="border-t border-danger/30 bg-accent-tint px-4 py-2 text-sm text-danger sm:px-6"
           >
             {signOutError}
           </p>
         )}
       </header>
-      <main id="main" className="flex-1">
+      <main id="main" className="flex min-h-0 flex-1 flex-col">
         {children}
       </main>
-      <footer className="border-t border-rule">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-baseline justify-between gap-2 px-4 py-3 sm:px-8">
-          <span className="type-meta">
-            Private workspace. Documents are visible only to you.
-          </span>
-          <span className="type-meta">Answers cite the page they came from.</span>
-        </div>
-      </footer>
     </div>
   );
 }

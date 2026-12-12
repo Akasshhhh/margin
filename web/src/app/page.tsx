@@ -1,15 +1,15 @@
 import type { Metadata } from "next";
 import { AppShell } from "@/components/app-shell";
-import { LibraryView } from "@/components/library-view";
+import { Workspace } from "@/components/workspace";
 
 export const metadata: Metadata = {
-  title: "Library",
+  title: "Workspace",
 };
 
-export default function LibraryPage() {
+export default function WorkspacePage() {
   return (
     <AppShell>
-      <LibraryView />
+      <Workspace />
     </AppShell>
   );
 }
