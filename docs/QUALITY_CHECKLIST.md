@@ -61,6 +61,8 @@ Every box needs evidence (command output, test name, or file/line). Unchecked bo
 - [ ] Upload progress and `processing → ready` reflected truthfully.
 - [ ] Failed extraction/embedding surfaces an error and retry.
 - [ ] Empty library, empty conversation and refusal states designed.
+- [ ] One workspace: upload auto-selects the document, focuses the composer when ready, and never auto-sends.
+- [ ] Responsive verified at 360, 390, 834, 1112 and 1440 with no horizontal overflow.
 - [ ] Session expiry returns the user to login with a message.
 
 ## Integration testing

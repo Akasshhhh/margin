@@ -26,6 +26,8 @@ The Next app rewrites `/api/*` to Express, so the session cookie stays same-orig
 
 ## How it works
 
+The UI is a single workspace: a document rail on the left, the chat on the right, a citation rail for the current answer. Uploading a PDF from the rail, the first-run dropzone or the chat pane selects it automatically and focuses the composer as soon as indexing finishes. `/chat` redirects to `/`.
+
 1. **Signup/login** — email + password. Passwords use `scrypt` with a per-user salt. Sessions are random 32-byte tokens, stored **hashed**, sent as an httpOnly `SameSite=Lax` cookie.
 2. **Upload** — the PDF is written to private disk under `server/uploads/` with a generated name. A version row is created as `processing`.
 3. **Extract** — PDF.js reads text items page by page with coordinates. Lines are rebuilt by y-position; table rows by column gaps. Every table chunk carries its table heading, so a numeric question is matched to the right table (for example income tax vs the Earned Income Credit table). Every chunk keeps its page, offsets and a content type (`prose`/`table`).

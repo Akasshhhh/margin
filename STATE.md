@@ -34,7 +34,7 @@ T1–T13 complete and verified. Ingestion section review in flight; final accept
 | T20 | P0 | DONE | integrator | Oversize rejected before parsing, generation guard on version activation, table-shape heuristic, citations FK | T16 | 400-page PDF fails immediately; stale ingest cannot activate; resume extracts as prose | `80fc9cd`; migration 003 applied |
 | T21 | P0 | DONE | integrator | Hybrid retrieval (vector + FTS, RRF), floor 0.1 with lexical waiver, answer-matched quotes, larger pool | T19 | Contact/email/CGPA questions answer with the matching sentence; unanswerable still refused | `5e3e6e0`; 38/38 tests, smoke 19/19 |
 | T22 | P0 | DONE | integrator | Superseded versions retired on activation, section-aware prose chunking (measured), clarification gate, ingest stage timings | T20 | Old chunks/files removed; top-1 retrieval 13/15 → 14/15; "yurr" clarifies | `a38a4c0`; D-015/016/017 |
-| T23 | P0 | IN_PROGRESS | frontend-agent | Single-pane workspace: one route, document rail, upload→auto-chat, upload from chat, wider reading column | T18 | No tabs; upload auto-selects and focuses the composer when ready; dropzone on first run | — |
+| T23 | P0 | DONE | frontend-agent | Single-pane workspace: one route, document rail, upload→auto-chat, upload from chat, wider reading column | T18 | No tabs; upload auto-selects and focuses the composer when ready; dropzone on first run | `5404fec`; verified at 390/360/834/1112/1440; 634px column; detector 0 |
 
 ## Blocked
 
