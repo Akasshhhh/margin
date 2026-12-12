@@ -7,6 +7,7 @@ import { env } from "../env.js";
 import { requireAuth, userOf } from "../auth.js";
 import { saveUpload, removeUpload } from "../storage.js";
 import { ingestVersion } from "../ingest/pipeline.js";
+import { HttpError } from "../http.js";
 
 export const documentsRouter = Router();
 documentsRouter.use(requireAuth);
@@ -86,6 +87,10 @@ function assertPdf(file: Express.Multer.File | undefined): string | null {
   return null;
 }
 
+function startIngest(versionId: string): void {
+  void ingestVersion(versionId).catch((err) => console.error("[ingest] failed", versionId, err));
+}
+
 documentsRouter.post("/", upload.single("file"), async (req, res) => {
   const user = userOf(req);
   const file = req.file;
@@ -116,7 +121,7 @@ documentsRouter.post("/", upload.single("file"), async (req, res) => {
     await rm(storagePath, { force: true });
     throw err;
   }
-  void ingestVersion(versionId).catch((err) => console.error("[ingest] failed", versionId, err));
+  startIngest(versionId);
   res.status(201).json({ document: await summaryFor(user.id, documentId) });
 });
 
@@ -128,25 +133,25 @@ documentsRouter.post("/:id/versions", upload.single("file"), async (req, res) =>
     res.status(400).json({ error: invalid ?? "No file uploaded" });
     return;
   }
-  const owned = await query<{ id: string }>("select id from documents where id = $1 and user_id = $2", [
-    req.params.id,
-    user.id,
-  ]);
-  if (!owned.rowCount) {
-    res.status(404).json({ error: "Document not found" });
-    return;
-  }
   const storagePath = await saveUpload(file.buffer);
   let versionId: string;
   try {
     versionId = await withTransaction(async (client) => {
+      // Serialize replacements for one document so two parallel uploads
+      // cannot compute the same version number.
+      const lock = await client.query<{ id: string }>(
+        "select id from documents where id = $1 and user_id = $2 for update",
+        [req.params.id, user.id],
+      );
+      if (!lock.rowCount) throw new HttpError(404, "Document not found");
+
       const next = await client.query<{ n: number }>(
         "select coalesce(max(version), 0) + 1 as n from document_versions where document_id = $1",
         [req.params.id],
       );
       await client.query(
-        "update documents set active_version_id = null, updated_at = now() where id = $1 and user_id = $2",
-        [req.params.id, user.id],
+        "update documents set active_version_id = null, updated_at = now() where id = $1",
+        [req.params.id],
       );
       const ver = await client.query<{ id: string }>(
         `insert into document_versions(document_id, version, status, storage_path, original_filename)
@@ -157,10 +162,45 @@ documentsRouter.post("/:id/versions", upload.single("file"), async (req, res) =>
     });
   } catch (err) {
     await rm(storagePath, { force: true });
+    if ((err as { code?: string }).code === "23505") {
+      res.status(409).json({ error: "Another update for this document is already in progress" });
+      return;
+    }
     throw err;
   }
-  void ingestVersion(versionId).catch((err) => console.error("[ingest] failed", versionId, err));
+  startIngest(versionId);
   res.status(201).json({ document: await summaryFor(user.id, req.params.id) });
+});
+
+documentsRouter.post("/:id/retry", async (req, res) => {
+  const user = userOf(req);
+  const latest = await query<{ id: string; status: string }>(
+    `select v.id, v.status
+       from document_versions v
+       join documents d on d.id = v.document_id
+      where v.document_id = $1 and d.user_id = $2
+      order by v.version desc
+      limit 1`,
+    [req.params.id, user.id],
+  );
+  if (!latest.rowCount) {
+    res.status(404).json({ error: "Document not found" });
+    return;
+  }
+  const version = latest.rows[0];
+  if (version.status === "ready") {
+    res.status(409).json({ error: "This document is already indexed" });
+    return;
+  }
+  if (version.status === "processing") {
+    res.status(409).json({ error: "This document is already indexing" });
+    return;
+  }
+  await query("update document_versions set status = 'processing', error = null where id = $1", [
+    version.id,
+  ]);
+  startIngest(version.id);
+  res.status(202).json({ document: await summaryFor(user.id, req.params.id) });
 });
 
 documentsRouter.get("/:id/status", async (req, res) => {
@@ -192,8 +232,8 @@ documentsRouter.get("/:id/file", async (req, res) => {
 
 documentsRouter.delete("/:id", async (req, res) => {
   const user = userOf(req);
-  const owned = await query<{ id: string; name: string }>(
-    "select id, name from documents where id = $1 and user_id = $2",
+  const owned = await query<{ id: string }>(
+    "select id from documents where id = $1 and user_id = $2",
     [req.params.id, user.id],
   );
   if (!owned.rowCount) {
@@ -206,15 +246,16 @@ documentsRouter.delete("/:id", async (req, res) => {
   );
 
   const queued: { id: string; storage_path: string }[] = [];
-  for (const row of versions.rows) {
-    const q = await query<{ id: string }>(
-      "insert into cleanup_queue(storage_path) values ($1) returning id",
-      [row.storage_path],
-    );
-    queued.push({ id: q.rows[0].id, storage_path: row.storage_path });
-  }
-
   await withTransaction(async (client) => {
+    // Queue rows are written inside the transaction: if the delete fails,
+    // the rollback removes them and nothing unlinks a live file.
+    for (const row of versions.rows) {
+      const q = await client.query<{ id: string }>(
+        "insert into cleanup_queue(storage_path) values ($1) returning id",
+        [row.storage_path],
+      );
+      queued.push({ id: q.rows[0].id, storage_path: row.storage_path });
+    }
     await client.query(
       `delete from messages m
         where m.role = 'assistant'

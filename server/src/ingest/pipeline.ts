@@ -71,8 +71,8 @@ export async function ingestVersion(versionId: string): Promise<void> {
         await client.query(
           `insert into chunks
              (user_id, document_id, version_id, page, ord, content, content_type, bbox,
-              start_offset, end_offset, embedding)
-           values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11)`,
+              start_offset, end_offset, embedding, embedding_model)
+           values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12)`,
           [
             version.user_id,
             version.document_id,
@@ -85,6 +85,7 @@ export async function ingestVersion(versionId: string): Promise<void> {
             chunk.startOffset,
             chunk.endOffset,
             JSON.stringify(embeddings[ord]),
+            env.embeddingModel,
           ],
         );
       }
@@ -100,10 +101,16 @@ export async function ingestVersion(versionId: string): Promise<void> {
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    await query(`update document_versions set status = 'failed', error = $2 where id = $1`, [
-      versionId,
-      message.slice(0, 500),
-    ]).catch(() => undefined);
+    try {
+      await query(`update document_versions set status = 'failed', error = $2 where id = $1`, [
+        versionId,
+        message.slice(0, 500),
+      ]);
+    } catch (updateErr) {
+      // Never hide a failed state write: if this fails the version stays
+      // 'processing' and the boot sweep will reconcile it on restart.
+      console.error("[ingest] could not record failure", versionId, updateErr);
+    }
     throw err;
   }
 }

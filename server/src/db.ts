@@ -18,12 +18,14 @@ export async function withTransaction<T>(fn: (client: pg.PoolClient) => Promise<
     await client.query("begin");
     const result = await fn(client);
     await client.query("commit");
+    client.release();
     return result;
   } catch (err) {
-    await client.query("rollback");
+    // A failed rollback must not mask the original error, and a dead
+    // connection must not go back into the pool.
+    await client.query("rollback").catch(() => undefined);
+    client.release(err as Error);
     throw err;
-  } finally {
-    client.release();
   }
 }
 

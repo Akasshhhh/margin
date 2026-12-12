@@ -25,18 +25,34 @@ export type Citation = {
   quote: string;
 };
 
+export type PendingDocument = { id: string; name: string };
+
 export type ChatRequest = {
   question: string;
   documentId?: string | null;
   conversationId?: string | null;
 };
 
-export type ChatResponse = {
+export type ChatAnswered = {
+  status: "answered";
   conversationId: string;
   answer: string;
   citations: Citation[];
   refused: boolean;
+  /** Documents skipped because they are mid-reindex (all-documents scope). */
+  excludedDocuments?: PendingDocument[];
 };
+
+/** The scope is blocked by a document that is still indexing. Nothing was persisted. */
+export type ChatIndexing = {
+  status: "indexing";
+  pendingDocuments: PendingDocument[];
+  /** 0 means stop polling and show the failure with a retry action. */
+  retryAfterMs: number;
+  failed?: boolean;
+};
+
+export type ChatResponse = ChatAnswered | ChatIndexing;
 
 export type ConversationSummary = {
   id: string;

@@ -26,11 +26,11 @@ export async function retrieveChunks(args: {
   question: string;
 }): Promise<RetrievedChunk[]> {
   const [embedding] = await embedTexts([args.question]);
-  const params: unknown[] = [args.userId, JSON.stringify(embedding)];
+  const params: unknown[] = [args.userId, JSON.stringify(embedding), env.embeddingModel];
   let documentFilter = "";
   if (args.documentId) {
     params.push(args.documentId);
-    documentFilter = " and d.id = $3";
+    documentFilter = " and d.id = $4";
   }
   const result = await query<Row>(
     `select c.id, c.document_id, d.name, c.page, c.content,
@@ -38,7 +38,8 @@ export async function retrieveChunks(args: {
        from chunks c
        join documents d on d.id = c.document_id and d.active_version_id = c.version_id
        join document_versions v on v.id = c.version_id and v.status = 'ready'
-      where d.user_id = $1${documentFilter}
+      where d.user_id = $1
+        and c.embedding_model = $3${documentFilter}
       order by c.embedding <=> $2::vector
       limit ${env.topK * 3}`,
     params,
@@ -51,7 +52,24 @@ export async function retrieveChunks(args: {
     content: row.content,
     similarity: Number(row.similarity),
   }));
-  return diversify(mapped, env.topK, 4);
+
+  return selectChunks(mapped, {
+    scoped: Boolean(args.documentId),
+    limit: env.topK,
+    maxPerDocument: env.maxPerDocument,
+  });
+}
+
+/**
+ * Scoped to one document there is nothing to diversify: a per-document cap
+ * would silently reduce topK from 8 to 4.
+ */
+export function selectChunks<T extends { documentId: string }>(
+  chunks: T[],
+  opts: { scoped: boolean; limit: number; maxPerDocument: number },
+): T[] {
+  if (opts.scoped) return chunks.slice(0, opts.limit);
+  return diversify(chunks, opts.limit, opts.maxPerDocument);
 }
 
 // Keep the best chunks but cap how many come from one document, so a

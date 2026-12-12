@@ -1,11 +1,87 @@
 import { Router } from "express";
-import { query } from "../db.js";
+import { query, withTransaction } from "../db.js";
+import { env } from "../env.js";
 import { requireAuth, userOf } from "../auth.js";
-import { answerQuestion } from "../rag/answer.js";
+import { answerQuestion, REFUSAL } from "../rag/answer.js";
 import { rewriteQuestion } from "../rag/rewrite.js";
+import type { Citation, PendingDocument } from "../../../shared/types.js";
+
+type IndexingResponse = {
+  status: "indexing";
+  pendingDocuments: PendingDocument[];
+  retryAfterMs: number;
+  failed?: boolean;
+};
 
 export const chatRouter = Router();
 chatRouter.use(requireAuth);
+
+type Readiness =
+  | { kind: "ready"; excluded: PendingDocument[] }
+  | { kind: "indexing"; pending: PendingDocument[]; failed: boolean };
+
+async function pendingDocuments(userId: string, documentId?: string | null): Promise<PendingDocument[]> {
+  const result = await query<{ id: string; name: string }>(
+    documentId
+      ? `select d.id, d.name
+           from documents d
+          where d.user_id = $1 and d.id = $2
+            and not exists (
+              select 1 from document_versions v
+               where v.id = d.active_version_id and v.status = 'ready'
+            )`
+      : `select d.id, d.name
+           from documents d
+          where d.user_id = $1
+            and not exists (
+              select 1 from document_versions v
+               where v.id = d.active_version_id and v.status = 'ready'
+            )
+          order by d.created_at`,
+    documentId ? [userId, documentId] : [userId],
+  );
+  return result.rows;
+}
+
+async function latestFailed(userId: string, documentId: string): Promise<boolean> {
+  const result = await query<{ status: string }>(
+    `select v.status
+       from document_versions v
+       join documents d on d.id = v.document_id
+      where v.document_id = $1 and d.user_id = $2
+      order by v.version desc
+      limit 1`,
+    [documentId, userId],
+  );
+  return result.rows[0]?.status === "failed";
+}
+
+async function readiness(userId: string, documentId?: string | null): Promise<Readiness> {
+  const pending = await pendingDocuments(userId, documentId);
+  if (pending.length === 0) return { kind: "ready", excluded: [] };
+  if (!documentId) {
+    // A scoped-out document must not block the whole library.
+    const readyCount = await query<{ n: string }>(
+      `select count(*)::text as n
+         from documents d join document_versions v on v.id = d.active_version_id
+        where d.user_id = $1 and v.status = 'ready'`,
+      [userId],
+    );
+    if (Number(readyCount.rows[0].n) > 0) return { kind: "ready", excluded: pending };
+  }
+  return { kind: "indexing", pending, failed: documentId ? await latestFailed(userId, documentId) : false };
+}
+
+async function waitForReady(userId: string, documentId: string, budgetMs: number): Promise<boolean> {
+  const deadline = Date.now() + budgetMs;
+  while (Date.now() < deadline) {
+    const pending = await pendingDocuments(userId, documentId);
+    if (pending.length === 0) return true;
+    if (await latestFailed(userId, documentId)) return false;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  return false;
+}
 
 chatRouter.post("/", async (req, res) => {
   const user = userOf(req);
@@ -29,17 +105,41 @@ chatRouter.post("/", async (req, res) => {
     }
   }
 
-  let conversationId: string;
   if (conversationIdInput) {
-    const owned = await query<{ id: string }>(
-      "select id from conversations where id = $1 and user_id = $2",
-      [conversationIdInput, user.id],
-    );
+    const owned = await query("select 1 from conversations where id = $1 and user_id = $2", [
+      conversationIdInput,
+      user.id,
+    ]);
     if (!owned.rowCount) {
       res.status(404).json({ error: "Conversation not found" });
       return;
     }
-    conversationId = owned.rows[0].id;
+  }
+
+  // If the scope is mid-reindex, give a small document a moment to finish so
+  // most questions never see a pending state at all.
+  let blocked = await readiness(user.id, documentId);
+  if (blocked.kind === "indexing" && documentId && !blocked.failed) {
+    if (await waitForReady(user.id, documentId, env.readyWaitMs)) {
+      blocked = { kind: "ready", excluded: [] };
+    }
+  }
+  if (blocked.kind === "indexing") {
+    // Nothing is persisted: the client resends the same question once ready.
+    const body: IndexingResponse = {
+      status: "indexing",
+      pendingDocuments: blocked.pending,
+      retryAfterMs: blocked.failed ? 0 : 2000,
+      failed: blocked.failed,
+    };
+    res.json(body);
+    return;
+  }
+  const excluded = blocked.excluded;
+
+  let conversationId: string;
+  if (conversationIdInput) {
+    conversationId = conversationIdInput;
   } else {
     const created = await query<{ id: string }>(
       "insert into conversations(user_id, document_id, scope) values ($1, $2, $3) returning id",
@@ -63,22 +163,48 @@ chatRouter.post("/", async (req, res) => {
     .reverse();
   const searchQuery = await rewriteQuestion(history, question);
 
-  const result = await answerQuestion({ userId: user.id, documentId, question, searchQuery });
-
-  const assistant = await query<{ id: string }>(
-    "insert into messages(conversation_id, role, content) values ($1, 'assistant', $2) returning id",
-    [conversationId, result.answer],
-  );
-  for (const citation of result.citations) {
-    await query(
-      `insert into citations(message_id, chunk_id, document_id, version_id, page, quote)
-       select $1, c.id, c.document_id, c.version_id, c.page, $2
-         from chunks c where c.id = $3`,
-      [assistant.rows[0].id, citation.quote, citation.chunkId],
-    );
+  let result;
+  try {
+    result = await answerQuestion({ userId: user.id, documentId, question, searchQuery });
+  } catch (err) {
+    console.error("[chat] answer failed", err);
+    res.status(502).json({ error: "The answering model is unavailable right now. Try again." });
+    return;
   }
 
-  res.json({ conversationId, ...result });
+  // Assistant message and citations are written together, and a citation only
+  // lands if its chunk still belongs to the document's active version.
+  const persisted = await withTransaction(async (client) => {
+    const assistant = await client.query<{ id: string }>(
+      "insert into messages(conversation_id, role, content) values ($1, 'assistant', $2) returning id",
+      [conversationId, result.answer],
+    );
+    const kept: Citation[] = [];
+    for (const citation of result.citations) {
+      const inserted = await client.query(
+        `insert into citations(message_id, chunk_id, document_id, version_id, page, quote)
+         select $1, c.id, c.document_id, c.version_id, c.page, $2
+           from chunks c
+           join documents d on d.id = c.document_id and d.active_version_id = c.version_id
+          where c.id = $3`,
+        [assistant.rows[0].id, citation.quote, citation.chunkId],
+      );
+      if (inserted.rowCount) kept.push(citation);
+    }
+    return kept;
+  });
+
+  const refused = result.refused || persisted.length === 0;
+  const answer = refused ? REFUSAL : result.answer;
+
+  res.json({
+    status: "answered",
+    conversationId,
+    answer,
+    citations: refused ? [] : persisted,
+    refused,
+    ...(excluded.length > 0 ? { excludedDocuments: excluded } : {}),
+  });
 });
 
 export const conversationsRouter = Router();

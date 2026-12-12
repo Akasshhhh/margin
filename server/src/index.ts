@@ -2,9 +2,16 @@ import { app } from "./app.js";
 import { env } from "./env.js";
 import { ensureUploadDir } from "./storage.js";
 import { processCleanupQueue } from "./cleanup.js";
+import { sweepInterruptedVersions } from "./sweep.js";
 import { closePool } from "./db.js";
 
 await ensureUploadDir();
+
+const swept = await sweepInterruptedVersions();
+if (swept > 0) {
+  console.log(`[boot] marked ${swept} interrupted version(s) as failed`);
+}
+
 void processCleanupQueue().catch((err) => console.error("[cleanup] failed", err));
 const cleanupTimer = setInterval(() => {
   void processCleanupQueue().catch((err) => console.error("[cleanup] failed", err));

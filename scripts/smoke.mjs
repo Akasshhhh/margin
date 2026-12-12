@@ -65,13 +65,19 @@ async function waitReady(id, timeoutMs = 90_000) {
 }
 
 async function ask(question, documentId = null) {
-  const res = await api("/api/chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question, documentId }),
-  });
-  if (!res.ok) throw new Error(`chat ${res.status}: ${await res.text()}`);
-  return res.json();
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const res = await api("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question, documentId }),
+    });
+    if (!res.ok) throw new Error(`chat ${res.status}: ${await res.text()}`);
+    const body = await res.json();
+    if (body.status !== "indexing") return body;
+    if (body.failed) return { ...body, refused: true, citations: [] };
+    await new Promise((r) => setTimeout(r, body.retryAfterMs || 2000));
+  }
+  throw new Error("chat stayed in indexing state too long");
 }
 
 const health = await api("/api/health");
@@ -167,6 +173,29 @@ if (probeStatus.status !== 404) fail("cross-tenant status leak", String(probeSta
 else pass("cross-tenant document read blocked");
 if (!probeChat.refused && probeChat.citations.length > 0) fail("cross-tenant retrieval leak");
 else pass("cross-tenant retrieval returns no evidence");
+
+// Parallel replacements must not produce a 500.
+const parallelDoc = await upload("fixtures/prose.pdf");
+await waitReady(parallelDoc.id);
+const bytesA = await readFile("fixtures/prose-v2.pdf");
+const bytesB = await readFile("fixtures/prose.pdf");
+const mkForm = (bytes) => {
+  const f = new FormData();
+  f.append("file", new Blob([bytes], { type: "application/pdf" }), "v.pdf");
+  return f;
+};
+const races = await Promise.all([
+  api(`/api/documents/${parallelDoc.id}/versions`, { method: "POST", body: mkForm(bytesA) }),
+  api(`/api/documents/${parallelDoc.id}/versions`, { method: "POST", body: mkForm(bytesB) }),
+]);
+const raceCodes = races.map((r) => r.status);
+if (raceCodes.some((c) => c >= 500)) fail("concurrent replacement returned 5xx", String(raceCodes));
+else pass(`concurrent replacement handled without 5xx (${raceCodes.join(",")})`);
+await waitReady(parallelDoc.id);
+const retryWhileReady = await api(`/api/documents/${parallelDoc.id}/retry`, { method: "POST" });
+if (retryWhileReady.status !== 409) fail("retry on a ready document should be 409", String(retryWhileReady.status));
+else pass("retry on a ready document is rejected with 409");
+await api(`/api/documents/${parallelDoc.id}`, { method: "DELETE" });
 
 // Library-wide answer persisted in history must not survive its source document.
 cookie = savedCookie;
