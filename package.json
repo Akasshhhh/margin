@@ -1,0 +1,11 @@
+{
+  "name": "virallens",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "migrate": "npm --prefix server run migrate",
+    "test": "npm --prefix server test",
+    "verify": "npm --prefix server run typecheck && npm --prefix server test"
+  }
+}

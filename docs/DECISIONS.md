@@ -1,0 +1,92 @@
+# Approved Decisions
+
+Only user-approved decisions. Do not add entries without explicit approval.
+
+## D-001 · PostgreSQL + pgvector (local Docker)
+
+**Date:** 2026-12-12
+**Decision:** PostgreSQL 16 with pgvector, local Docker, persistent volume. Plain-SQL migrations. Users, documents, versions, chunks, embeddings, conversations all in Postgres. Tenant isolation in every backend query, RLS where practical. Transaction-safe active-version switching. Deletion covers DB records and external file storage. Straightforward pgvector similarity search; no ANN tuning in the MVP.
+**Reason:** Real relational isolation and vector search in one store, reproducible locally, inspectable by a grader.
+**Alternatives considered:** SQLite + in-process cosine; Neon Postgres; in-memory index.
+**Consequences:** One container in the startup path; migrations must precede the API; no Redis/Kafka/extra services.
+
+## D-002 · OpenRouter for embeddings and chat
+
+**Date:** 2026-12-12
+**Decision:** Single credential `OPENROUTER_API_KEY`. Embeddings through `/api/v1/embeddings` with `openai/text-embedding-3-small`, dimension 1536, stored in `chunks.embedding vector(1536)`. Chat through `/api/v1/chat/completions`, default `openai/gpt-4.1-mini`. `EMBEDDING_MODEL` and `CHAT_MODEL` are separate env vars. Ingestion and query embeddings use identical model and dimensions.
+**Verified:** live embedding returned 1536 dims (cost $4.0e-8); live chat returned 200 with `gpt-4.1-mini`. OpenRouter balance $10 total, $6.76 remaining on the key limit.
+**Reason:** Avoids a separate OpenAI balance/account; one provider for both paths.
+**Alternatives considered:** OpenAI direct; OpenAI embeddings + SubQ chat; local embeddings.
+**Consequences:** No `OPENAI_API_KEY` in the app. Document text leaves the machine to OpenRouter and the upstream provider; README discloses this and suggests ZDR. Model IDs can change independently via env.
+
+## D-003 · Custom opaque sessions
+
+**Date:** 2026-12-12
+**Decision:** `crypto.scrypt` password hashing with per-user salt; random 32-byte session token stored **hashed** in `sessions`; httpOnly, SameSite=Lax cookie; expiry and logout revocation; signup/login/logout/me endpoints. Next rewrites `/api` to Express so cookies stay same-origin.
+**Reason:** No auth dependency, fully revocable, ~30 minutes, keeps users in our Postgres.
+**Alternatives considered:** NextAuth credentials; hosted provider.
+**Consequences:** We own CSRF/origin checks and session cleanup. No OAuth, email verification or password reset (out of scope).
+
+## D-004 · pdfjs-dist layout-aware extraction
+
+**Date:** 2026-12-12
+**Decision:** PDF.js text items with coordinates, page by page. Reconstruct reading order, lines and basic table rows spatially; preserve page numbers, normalized page-level character offsets and bboxes where useful. Classify prose vs table. Table chunks preserve row/column relationships and repeat relevant headers; never split a row or separate a value from its column context. Every chunk carries document and version provenance. Detect scanned pages with little/no text and report honestly. Citations reference real chunk content and page. Test with one prose PDF and one table PDF. No LlamaParse, Unstructured, OCR or other extraction dependency in the MVP.
+**Reason:** Table and page fidelity is the most likely grading failure; coordinates are required to keep values attached to columns.
+**Alternatives considered:** `pdf-parse` plain text; LlamaParse/Unstructured.
+**Consequences:** Heuristic reconstruction; scanned PDFs refused rather than OCR'd. `pdf-parse` v2 `getTable()` may be evaluated as a time-boxed spike only if it demonstrably improves tables; not added as unverified fallback.
+
+## D-005 · Immediate version invalidation
+
+**Date:** 2026-12-12
+**Decision:** On replacement upload, a transaction inserts the new version as `processing` and sets `documents.active_version_id = NULL`. Indexing runs independently. On success, set `ready` and `active_version_id = new` atomically. On failure, leave NULL, status `failed`, expose the failure and offer retry. Older versions are retained but unreachable.
+**Reason:** Superseded content can never answer; failure is visible instead of silently falling back.
+**Alternatives considered:** Keep old active until new ready; delete-then-ingest.
+**Consequences:** Short no-answer window during indexing; a failed update leaves the document unusable until retry. Documented in the UI.
+
+## D-006 · Hard deletion with durable cleanup queue
+
+**Date:** 2026-12-12
+**Decision:** Revoke retrieval immediately. Delete document records, versions, extracted text, chunks, embeddings and associated citations, and account for persisted assistant messages/cached content derived from deleted documents. Capture storage keys and insert durable `cleanup_queue` entries **before** cascading DB deletes. Attempt physical file deletion; retry failures. Idempotent: repeated deletion never reveals whether another user's document exists.
+**Reason:** "When I delete something, I expect it to be gone" and non-enumerating privacy.
+**Alternatives considered:** Soft delete + purge worker.
+**Consequences:** Cleanup may lag file removal; queue rows make the lag visible and retryable.
+
+## D-007 · Defer streaming
+
+**Date:** 2026-12-12
+**Decision:** No SSE in the MVP. Use explicit loading/processing states. Keep the API response shape extensible for later streaming.
+**Reason:** Saves ~40 minutes and one failure mode.
+**Alternatives considered:** SSE from Express.
+**Consequences:** Longer perceived latency on answers; acceptable for the demo.
+
+## D-008 · One-command startup
+
+**Date:** 2026-12-12
+**Decision:** `npm run dev` starts Postgres via Docker Compose, waits for its healthcheck, runs migrations, then starts Express and Next with `concurrently`. Clean startup failure messages and shutdown. README documents first-time setup.
+**Reason:** Meets "one command that starts everything".
+**Alternatives considered:** Deployed URL; manual multi-terminal setup.
+**Consequences:** Docker is a prerequisite; the brief permits one-command local run.
+
+## D-009 · Structured, server-validated citations
+
+**Date:** 2026-12-12
+**Decision:** The LLM returns an answer plus structured citation references containing only chunk IDs. The server validates every ID against the actual retrieved set for that request, verifies ownership and active version, and resolves page numbers and excerpts from the database. LLM-written page numbers and quotes are never trusted. Invalid references are dropped; if adequate valid evidence is unavailable, the answer is refused. Use structured JSON output where supported, with schema validation and a limited repair attempt otherwise.
+**Reason:** Prevents invented pages/quotes by construction.
+**Alternatives considered:** Free-text citations parsed from the answer.
+**Consequences:** Prompt and schema must enforce the contract; one bounded repair attempt on malformed JSON.
+
+## D-010 · Calibrated similarity refusal
+
+**Date:** 2026-12-12
+**Decision:** Abstain when no chunk clears a configurable relevance threshold. Distinguish cosine similarity (`1 - distance`) from pgvector cosine distance. Calibrate the threshold with representative positive and negative queries. Refuse when the answer cannot be supported by valid citations, in addition to the threshold gate.
+**Reason:** "A wrong answer is worse than no answer."
+**Alternatives considered:** Always answer with whatever was retrieved.
+**Consequences:** Threshold is env-configurable and must be validated in T7; too high causes false refusals, too low admits noise.
+
+## D-011 · Chat scope: library-wide with full per-document toggle
+
+**Date:** 2026-12-12
+**Decision:** Chat supports both modes through a toggle. **All documents** retrieves across every `ready` document owned by the user and cites document + page. **This document** restricts retrieval to one selected document. The API takes an optional `documentId`; omitted/null means library-wide.
+**Reason:** The brief's problem is an answer buried across many documents, but single-document focus is useful for demos and narrow questions.
+**Alternatives considered:** per-document only; library-wide only.
+**Consequences:** The retrieval predicate is conditional (`documentId ? AND d.id=$x : ''`), never a separate unscoped query. Citation rows always store `document_id`. UI needs a scope switch and an empty-scope state. Estimated +30 minutes across T7/T9.
