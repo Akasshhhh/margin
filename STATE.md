@@ -34,8 +34,8 @@ None. T14 (demo video) is a user action; T15 deferred by choice.
 
 ## Needs review
 
-- Ingestion (T5/T6): `section-reviewer` running; targeted bugs go to `bug-fixer`, then re-verified.
-- Frontend (T8/T9): integrator browser pass done; optional section review before final.
+- Ingestion (T5/T6): reviewed. 1 P1 found (stale ingestion could reactivate a superseded version) → fixed in `pipeline.ts` via `activateIfLatest`, regression test added, 15/15 tests + smoke pass.
+- Frontend (T8/T9): reviewed; suspected cross-scope conversation reuse fixed by resetting the conversation on scope/document change. Build, lint, typecheck pass; no secrets in bundle. Focused re-check queued.
 
 ## Known bugs and limitations
 
