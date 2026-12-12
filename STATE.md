@@ -6,7 +6,7 @@
 
 ## Current focus
 
-Parallel implementation of T5/T6/T8/T9 by delegated agents; integrator completing T1–T4/T7/T11 wiring and then running end-to-end verification. Commits authorized by the user (Conventional Commits, no push).
+T1–T13 complete and verified. Ingestion section review in flight; final acceptance pass and demo video remain. Commits authorized; no push/deploy.
 
 ## Task ledger
 
@@ -30,7 +30,7 @@ Parallel implementation of T5/T6/T8/T9 by delegated agents; integrator completin
 
 ## Blocked
 
-None. T8/T9 depend on the frontend agent; T1 waits on a full `npm run dev` pass after the UI lands.
+None. T14 (demo video) is a user action; T15 deferred by choice.
 
 ## Needs review
 

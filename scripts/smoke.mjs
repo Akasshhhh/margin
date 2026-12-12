@@ -82,6 +82,12 @@ const userA = `smoke-a-${randomUUID()}@example.com`;
 await signup(userA);
 pass("signup user A");
 
+const badForm = new FormData();
+badForm.append("file", new Blob([Buffer.from("not a pdf")], { type: "text/plain" }), "note.txt");
+const badUpload = await api("/api/documents", { method: "POST", body: badForm });
+if (badUpload.status !== 400) fail("non-PDF upload rejected", String(badUpload.status));
+else pass("non-PDF upload rejected");
+
 const doc = await upload("fixtures/table.pdf");
 pass(`upload table.pdf (${doc.id})`);
 
