@@ -57,7 +57,7 @@ D-001 Postgres+pgvector · D-002 OpenRouter embeddings+chat · D-003 opaque sess
 
 ## Next verification command
 
-`npm run verify` (15/15) and `node scripts/smoke.mjs` (passing). Next: record the demo video (T14).
+`npm run verify` (18/18) and `node scripts/smoke.mjs` (passing). Next: record the demo video (T14).
 
 ## Files recently changed
 
