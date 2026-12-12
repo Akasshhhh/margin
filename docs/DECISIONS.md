@@ -41,7 +41,7 @@ Only user-approved decisions. Do not add entries without explicit approval.
 **Decision:** On replacement upload, a transaction inserts the new version as `processing` and sets `documents.active_version_id = NULL`. Indexing runs independently. On success, set `ready` and `active_version_id = new` atomically. On failure, leave NULL, status `failed`, expose the failure and offer retry. Older versions are retained but unreachable.
 **Reason:** Superseded content can never answer; failure is visible instead of silently falling back.
 **Alternatives considered:** Keep old active until new ready; delete-then-ingest.
-**Consequences:** Short no-answer window during indexing; a failed update leaves the document unusable until retry. Documented in the UI.
+**Consequences:** Short no-answer window during indexing; a failed update leaves the document unusable until retry. Documented in the UI. Amended by D-015: the superseded version keeps its metadata row but loses its chunks and file once the new version is active.
 
 ## D-006 · Hard deletion with durable cleanup queue
 
@@ -113,3 +113,26 @@ Only user-approved decisions. Do not add entries without explicit approval.
 **Reason:** Short lexical lookups (phone, email, an exact figure, a name) score 0.14–0.19 against 700-character chunks, so dense-only retrieval refused answers that were verbatim in the document.
 **Alternatives considered:** lowering the floor alone (admits noise without fixing the miss); a separate lexical store (unnecessary when Postgres already has FTS).
 **Consequences:** Two queries per question instead of one; both are indexed scans at this scale. Ranking is no longer purely semantic, so a lexical hit can outrank a semantically closer chunk — acceptable, and the answer still needs a resolved citation.
+
+## D-015 · Retire superseded versions on activation
+
+**Date:** 2026-12-13
+**Decision:** When a version becomes active, delete the chunks of every older version of that document, insert their files into `cleanup_queue`, clear their `storage_path` and mark them `status='superseded'`. The version row (number, status, filename, page count) is kept.
+**Reason:** Retention grew without bound (`p` had 7 versions / 14 chunk rows for 2 active) and any future query that forgot the active-version predicate would silently return old content. The audit trail worth keeping is metadata, not embedded copies.
+**Alternatives considered:** keep everything (unbounded disk, latent stale-retrieval risk); delete version rows too (loses the history the UI shows).
+**Consequences:** An old version can no longer be re-activated without re-uploading. `GET /api/documents/:id/file` already served the active version, so nothing user-visible changed.
+
+## D-016 · Section-aware prose chunking
+
+**Date:** 2026-12-13
+**Decision:** Split prose at ALL-CAPS-ish headings, cap chunks at ~1,200 characters, and merge sections shorter than 300 characters forward. Documents without headings keep the previous fixed-size behaviour; table chunks remain row-based and unchanged.
+**Reason:** Measured on real documents (`server/scripts/eval-chunking.mts`): top-1 retrieval 13/15 → 14/15, top-3 unchanged at 15/15, and an improved citation quote because a chunk now covers one topic instead of averaging ~15.
+**Alternatives considered:** fixed 1,200 without sections (no measured gain); keeping 2,800 (diluted embeddings and imprecise quotes).
+**Consequences:** More rows and embeddings per document (resume: 2 → 7 chunks). Re-indexing an existing document is required for the change to apply.
+
+## D-017 · Clarify instead of answering unclear input
+
+**Date:** 2026-12-13
+**Decision:** A message that is filler or contains no alphanumeric word ("yurr", "hmm", "ok") returns a clarification instead of going through rewrite, retrieval and the model.
+**Reason:** The follow-up rewriter resolved "yurr" into an employer query and produced a confident, grounded-looking answer — correct evidence, wrong conversational act.
+**Consequences:** No model call and no retrieval for those messages; "CGPA?" and other short real questions are unaffected because they contain a content word.

@@ -51,6 +51,7 @@ The Next app rewrites `/api/*` to Express, so the session cookie stays same-orig
 
 - **Postgres + pgvector in one container.** Real relational isolation and vector search in one store, reproducible for a reviewer. No ANN index yet: sequential cosine search is fine at this scale and was deliberately deferred.
 - **OpenRouter for both models.** One credential instead of two accounts. Exact model IDs live in env (`EMBEDDING_MODEL`, `CHAT_MODEL`) so either can change independently.
+- **Section-aware prose chunks.** Prose splits at headings into ~1,200-character chunks (measured: better top-1 retrieval than fixed 2,800); tables stay row-based. Older versions are retired on activation — metadata kept, chunks and files removed.
 - **Immediate invalidation on replacement.** The document stops answering while a new version indexes, which is the price of never answering from stale content. That window is now explicit in the UI (`status: "indexing"`) instead of looking like "no answer found", and a failed update is shown with a retry action rather than silently reverting.
 - **Custom sessions over NextAuth.** Fewer dependencies, server-side revocation, ~30 lines of code.
 - **pdfjs-dist over a hosted parser.** Table values need coordinates. A hosted parser would improve tables but adds cost, latency and another data processor.
