@@ -52,6 +52,7 @@ Every box needs evidence (command output, test name, or file/line). Unchecked bo
 ## PDF / table extraction
 - [ ] Page numbers preserved on every block and chunk.
 - [ ] Table rows reconstructed; header repeated per table chunk; no row split.
+- [ ] Table chunks carry the table heading; wrong-table answers verified against a real PDF.
 - [ ] Prose PDF and table PDF fixtures both pass.
 - [ ] Scanned pages detected and disclosed; no OCR claimed.
 - [ ] Chunk offsets/bbox stored where useful.
@@ -82,6 +83,7 @@ Every box needs evidence (command output, test name, or file/line). Unchecked bo
 | Requirements baseline | SubQ MAX | done (pre-implementation) | Re-run after T9 |
 | Ingestion section | SubQ MAX section-reviewer | done | P1 race found and fixed; regression test `versioning.test.ts` |
 | Frontend section | SubQ MAX section-reviewer | done | Replace 30→60, delete, 380px, console, secrets; all pass |
+| Hardening | SubQ MAX section-reviewer | done | Real IRS PDF, expiry, CSRF, concurrency, cleanup retry, fresh install |
 | Security baseline | SubQ MAX | done (pre-implementation) | Re-run after T11 |
 | RAG baseline | SubQ MAX | done (pre-implementation) | Re-run after T7 |
 | Lifecycle baseline | SubQ MAX | done (pre-implementation) | Re-run after T10 |

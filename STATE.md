@@ -16,7 +16,7 @@ T1–T13 complete and verified. Ingestion section review in flight; final accept
 | T2 | P0 | DONE | integrator | SQL migrations: users, sessions, documents, document_versions, chunks, conversations, messages, citations, cleanup_queue; pgvector `vector(1536)` | T1 | `npm run migrate` is idempotent; schema matches ARCHITECTURE_NOTES | `applied 001_init.sql`; migrate skips applied; db healthy |
 | T3 | P0 | DONE | integrator | Auth: scrypt hash, opaque session token (hash stored), httpOnly cookie, signup/login/logout/me, auth middleware | T2 | Anonymous API call → 401; login persists across refresh; logout revokes | HTTP tests: signup/login/logout/me, anonymous 401, duplicate email 409, wrong password 401 (4 API tests pass) |
 | T4 | P0 | DONE | integrator | Upload + private storage: multipart PDF, size/type checks, generated storage key, version row `processing` | T3 | PDF stored outside `public/`; only owner can download; bad type rejected | smoke: upload table.pdf stored privately, owner-only status/download, version row processing→ready |
-| T5 | P0 | DONE | ingest-agent | pdfjs-dist extraction: per-page blocks, offsets/bbox, prose vs table, table rows with repeated headers, scanned-page flag | T4 | One prose PDF and one table PDF produce page-accurate blocks; scanned page flagged | 4 ingest tests pass; brief + table fixtures extract page-accurate blocks; scanned pages flagged |
+| T5 | P0 | DONE | ingest-agent | pdfjs-dist extraction: per-page blocks, offsets/bbox, prose vs table, table rows with repeated headers, scanned-page flag | T4 | One prose PDF and one table PDF produce page-accurate blocks; scanned page flagged | 7 ingest/chunk tests pass; brief, synthetic and a real 28-page IRS table PDF extract page-accurate blocks; table chunks carry their heading; scanned pages flagged |
 | T6 | P0 | DONE | ingest-agent | Chunking + OpenRouter embeddings → `chunks` rows; status machine to `ready`; active-version flip | T5 | Ingestion ends `ready`; same model/dims for ingest and query; failure → `failed` | smoke: 2 pages, active version 1, embeddings 1536-d, failed version leaves active null |
 | T7 | P0 | DONE | integrator | Retrieval + grounded answer + validated citations + refusal gate; library-wide and per-document scope (D-011) | T6 | Answer cites real chunk/page; scope toggle changes retrieval set; unanswerable question refuses; unknown chunk IDs dropped | smoke: grounded answer cites page 2; absent question refuses; per-document scope works |
 | T8 | P0 | DONE | frontend-agent | UI: signup/login, document list, upload with status, delete | T3,T4 | Journey works in browser; empty/loading/error states visible | web build + lint + browser pass: signup, upload→Ready, delete, replace control |
@@ -40,12 +40,20 @@ None. T14 (demo video) is a user action; T15 deferred by choice.
 ## Known bugs and limitations
 
 - Scanned/image-only PDFs are detected and refused, not OCR'd. Disclosed in README.
-- Table reconstruction is heuristic; limitations must be stated, not hidden.
+- Table reconstruction is heuristic. Real-world PDF with 121 table chunks verified (IRS 1040TT); table chunks now carry the table heading to avoid wrong-table answers. Merged cells/nested tables remain unverified.
 - ANN index deferred; pgvector sequential scan is acceptable at MVP scale.
 
 ## Decisions made
 
 D-001 Postgres+pgvector · D-002 OpenRouter embeddings+chat · D-003 opaque sessions · D-004 pdfjs layout extraction · D-005 immediate version invalidation · D-006 hard delete + cleanup queue · D-007 no streaming · D-008 one-command startup · D-009 structured chunk-ID citations · D-010 calibrated similarity refusal · D-011 chat scope toggle. Full text: `docs/DECISIONS.md`.
+
+## Hardening results (2026-12-12)
+
+- Real 28-page IRS table PDF: 137 chunks, 121 table chunks, answer verified; wrong-table EIC answer found and fixed by heading-scoped chunks + prompt rule.
+- Session expiry → 401 + cookie cleared. Cookie flags HttpOnly/SameSite=Lax. Cross-origin request gets no ACAO.
+- 8 parallel chats + 2 uploads: all 200/201, 3.2s, no cross-document leakage.
+- Cleanup retry: forced failure recorded attempts=1, done_at NULL, error stored.
+- Fresh-copy `npm ci` + server typecheck + web build pass.
 
 ## Next verification command
 
