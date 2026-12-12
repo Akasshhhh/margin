@@ -1,4 +1,4 @@
-import { chatJson } from "../ai.js";
+import { chatJson, chatJsonSchema } from "../ai.js";
 
 type Turn = { role: "user" | "assistant"; content: string };
 
@@ -10,6 +10,16 @@ const SYSTEM = [
   'Return JSON only: {"query": string}.',
 ].join(" ");
 
+const REWRITE_SCHEMA = {
+  name: "standalone_query",
+  schema: {
+    type: "object",
+    additionalProperties: false,
+    required: ["query"],
+    properties: { query: { type: "string" } },
+  },
+};
+
 export async function rewriteQuestion(history: Turn[], question: string): Promise<string> {
   if (history.length === 0) return question;
   const transcript = history
@@ -17,10 +27,9 @@ export async function rewriteQuestion(history: Turn[], question: string): Promis
     .map((turn) => `${turn.role === "user" ? "User" : "Assistant"}: ${turn.content.slice(0, 600)}`)
     .join("\n");
   try {
-    const out = await chatJson<{ query?: string }>(
-      SYSTEM,
-      `Conversation:\n${transcript}\n\nLatest message: ${question}`,
-      20_000,
+    const user = `Conversation:\n${transcript}\n\nLatest message: ${question}`;
+    const out = await chatJsonSchema<{ query?: string }>(SYSTEM, user, REWRITE_SCHEMA, 20_000).catch(() =>
+      chatJson<{ query?: string }>(SYSTEM, user, 20_000),
     );
     const rewritten = typeof out.query === "string" ? out.query.trim() : "";
     return rewritten.length >= 3 && rewritten.length <= 500 ? rewritten : question;

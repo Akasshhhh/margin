@@ -162,6 +162,7 @@ chatRouter.post("/", async (req, res) => {
     .slice(1)
     .reverse();
   const searchQuery = await rewriteQuestion(history, question);
+  const startedAt = Date.now();
 
   let result;
   try {
@@ -196,6 +197,24 @@ chatRouter.post("/", async (req, res) => {
 
   const refused = result.refused || persisted.length === 0;
   const answer = refused ? REFUSAL : result.answer;
+
+  // One structured line per answer: enough to explain any refusal later
+  // without reconstructing the request by hand.
+  console.log(
+    JSON.stringify({
+      event: refused ? "chat.refused" : "chat.answered",
+      reason: result.reason ?? (refused ? "no_citation" : undefined),
+      repaired: result.trace?.repaired,
+      topSimilarity: Number((result.trace?.topSimilarity ?? 0).toFixed(3)),
+      chunkCount: result.trace?.chunkCount,
+      modelKeys: result.trace?.modelKeys,
+      persisted: persisted.length,
+      scoped: Boolean(documentId),
+      searchQuery: searchQuery !== question ? searchQuery : undefined,
+      ms: Date.now() - startedAt,
+      conversationId,
+    }),
+  );
 
   res.json({
     status: "answered",

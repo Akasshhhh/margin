@@ -76,6 +76,50 @@ type ChatResponse = {
   choices: { message: { content: string | null } }[];
 };
 
+export type JsonSchemaSpec = { name: string; schema: Record<string, unknown> };
+
+/**
+ * Strict structured output. With `json_object` a model may return any object —
+ * including a key named after the question instead of `answer`. A strict schema
+ * makes that shape impossible.
+ */
+export async function chatJsonSchema<T>(
+  system: string,
+  user: string,
+  spec: JsonSchemaSpec,
+  timeoutMs = 120_000,
+): Promise<T> {
+  const res = await post<ChatResponse>(
+    "/chat/completions",
+    {
+      model: env.chatModel,
+      temperature: 0,
+      max_tokens: 1200,
+      response_format: {
+        type: "json_schema",
+        json_schema: { name: spec.name, strict: true, schema: spec.schema },
+      },
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: `${user}\n\nRespond with a single JSON object.` },
+      ],
+    },
+    timeoutMs,
+  );
+  return parseJson<T>(res.choices[0]?.message?.content ?? "");
+}
+
+function parseJson<T>(raw: string): T {
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    const start = raw.indexOf("{");
+    const end = raw.lastIndexOf("}");
+    if (start >= 0 && end > start) return JSON.parse(raw.slice(start, end + 1)) as T;
+    throw new Error("Model returned no valid JSON");
+  }
+}
+
 export async function chatJson<T>(system: string, user: string, timeoutMs = 120_000): Promise<T> {
   const res = await post<ChatResponse>(
     "/chat/completions",
@@ -93,13 +137,5 @@ export async function chatJson<T>(system: string, user: string, timeoutMs = 120_
     },
     timeoutMs,
   );
-  const raw = res.choices[0]?.message?.content ?? "";
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    const start = raw.indexOf("{");
-    const end = raw.lastIndexOf("}");
-    if (start >= 0 && end > start) return JSON.parse(raw.slice(start, end + 1)) as T;
-    throw new Error("Model returned no valid JSON");
-  }
+  return parseJson<T>(res.choices[0]?.message?.content ?? "");
 }

@@ -1,13 +1,43 @@
-import { chatJson } from "../ai.js";
+import { chatJson, chatJsonSchema, type JsonSchemaSpec } from "../ai.js";
 import { query } from "../db.js";
 import { env } from "../env.js";
 import { retrieveChunks } from "./retrieve.js";
 import type { RetrievedChunk } from "./retrieve.js";
 import type { Citation } from "../../../shared/types.js";
 
-export type AnswerResult = { answer: string; citations: Citation[]; refused: boolean };
+export type RefusalReason = "no_documents" | "low_similarity" | "no_answer" | "no_citation";
+
+export type AnswerResult = {
+  answer: string;
+  citations: Citation[];
+  refused: boolean;
+  reason?: RefusalReason;
+  /** Observability only: never rendered in the answer. */
+  trace?: { topSimilarity: number; chunkCount: number; repaired: boolean; modelKeys?: string[] };
+};
 
 export const REFUSAL = "I couldn't find this in your documents.";
+
+const ANSWER_SCHEMA: JsonSchemaSpec = {
+  name: "grounded_answer",
+  schema: {
+    type: "object",
+    additionalProperties: false,
+    required: ["answer", "citations"],
+    properties: {
+      answer: { type: "string" },
+      citations: {
+        type: "array",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["chunk_id"],
+          properties: { chunk_id: { type: "string" } },
+        },
+      },
+    },
+  },
+};
 
 const SYSTEM = [
   "You answer strictly from the supplied document excerpts.",
@@ -22,37 +52,54 @@ const SYSTEM = [
 
 type ModelOutput = { answer?: string; citations?: { chunk_id?: string }[] };
 
+const ID_KEYS = ["chunk_id", "chunkId", "chunkID", "id", "source_id", "sourceId", "source"];
+
+function idFrom(entry: unknown): string | undefined {
+  if (typeof entry === "string") return entry;
+  if (entry && typeof entry === "object") {
+    for (const key of ID_KEYS) {
+      const value = (entry as Record<string, unknown>)[key];
+      if (typeof value === "string") return value;
+    }
+  }
+  return undefined;
+}
+
 /**
  * The model is asked for {answer, citations:[{chunk_id}]}, but providers are
- * loose: citations can arrive as bare IDs and the answer can land under a
- * question-shaped key ({"days_written_notice": 30}). Normalise both before
- * validating, so a schema wobble does not turn a good answer into a refusal.
- * A missing/empty answer still fails closed.
+ * loose: citations can arrive as bare IDs, a single object instead of an array,
+ * or under `id`. The answer can land under a question-shaped key. Normalise all
+ * of it before validating; a missing answer still fails closed.
  */
+function toText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (Array.isArray(value)) return value.map(toText).filter(Boolean).join("; ");
+  if (value && typeof value === "object") {
+    return Object.entries(value as Record<string, unknown>)
+      .map(([key, entry]) => `${key}: ${toText(entry)}`)
+      .join("; ");
+  }
+  return "";
+}
+
 export function normalizeOutput(value: unknown): ModelOutput {
   const raw = (value ?? {}) as Record<string, unknown>;
   let answer = typeof raw.answer === "string" ? raw.answer : undefined;
 
   if (answer === undefined) {
     const candidate = Object.entries(raw).find(
-      ([key, entry]) =>
-        key !== "citations" && (typeof entry === "string" || typeof entry === "number"),
+      ([key, entry]) => key !== "citations" && toText(entry).trim().length > 0,
     );
-    if (candidate) {
-      const [key, entry] = candidate;
-      answer = typeof entry === "string" ? entry : `${key}: ${entry}`;
-    }
+    if (candidate) answer = toText(candidate[1]).trim();
   }
 
-  const list = Array.isArray(raw.citations) ? raw.citations : [];
+  const rawCitations = raw.citations ?? raw.citation ?? raw.sources ?? [];
+  const list = Array.isArray(rawCitations) ? rawCitations : [rawCitations];
   const citations = list
     .map((entry) => {
-      if (typeof entry === "string") return { chunk_id: entry };
-      if (entry && typeof entry === "object") {
-        const id = (entry as { chunk_id?: unknown }).chunk_id;
-        if (typeof id === "string") return { chunk_id: id };
-      }
-      return {};
+      const id = idFrom(entry);
+      return id ? { chunk_id: id } : {};
     })
     .filter((entry) => typeof entry.chunk_id === "string");
 
@@ -90,8 +137,17 @@ export async function answerQuestion(args: {
     documentId: args.documentId,
     question: args.searchQuery ?? args.question,
   });
-  if (chunks.length === 0 || chunks[0].similarity < env.similarityFloor) {
-    return { answer: REFUSAL, citations: [], refused: true };
+
+  const traceBase = {
+    topSimilarity: chunks[0]?.similarity ?? 0,
+    chunkCount: chunks.length,
+  };
+
+  if (chunks.length === 0) {
+    return { answer: REFUSAL, citations: [], refused: true, reason: "no_documents", trace: { ...traceBase, repaired: false } };
+  }
+  if (chunks[0].similarity < env.similarityFloor) {
+    return { answer: REFUSAL, citations: [], refused: true, reason: "low_similarity", trace: { ...traceBase, repaired: false } };
   }
 
   const context = chunks
@@ -112,16 +168,64 @@ export async function answerQuestion(args: {
     .map((d, i) => `${i + 1}. ${d.name} (${d.page_count ?? "?"} pages)`)
     .join("\n");
 
-  const parsed = await chatJson<ModelOutput>(
-    SYSTEM,
-    `The user has these indexed documents:\n${documentList || "(none)"}\n\nQuestion: ${args.question}${args.searchQuery && args.searchQuery !== args.question ? `\n(Interpreted as: ${args.searchQuery})` : ""}\n\nDocument excerpts:\n\n${context}`,
-  );
+  const interpreted =
+    args.searchQuery && args.searchQuery !== args.question ? `\n(Interpreted as: ${args.searchQuery})` : "";
+  const prompt = `The user has these indexed documents:\n${documentList || "(none)"}\n\nQuestion: ${args.question}${interpreted}\n\nDocument excerpts:\n\n${context}`;
 
-  const normalized = normalizeOutput(parsed);
-  const citations = resolveCitations(chunks, normalized);
-  const answer = (normalized.answer ?? "").trim();
-  if (!answer || citations.length === 0) {
-    return { answer: REFUSAL, citations: [], refused: true };
+  // Strict schema first: it makes question-shaped keys impossible. If a
+  // provider rejects it, fall back to json_object plus tolerant normalisation.
+  let parsed: ModelOutput;
+  try {
+    parsed = await chatJsonSchema<ModelOutput>(SYSTEM, prompt, ANSWER_SCHEMA);
+  } catch {
+    parsed = await chatJson<ModelOutput>(SYSTEM, prompt);
   }
-  return { answer, citations, refused: false };
+  const normalized = normalizeOutput(parsed);
+  const answer = (normalized.answer ?? "").trim();
+  // Keys only, never content: enough to diagnose shape drift without logging documents.
+  const modelKeys = parsed && typeof parsed === "object" ? Object.keys(parsed as object) : [];
+
+  if (!answer) {
+    return {
+      answer: REFUSAL,
+      citations: [],
+      refused: true,
+      reason: "no_answer",
+      trace: { ...traceBase, repaired: false, modelKeys },
+    };
+  }
+
+  const citations = resolveCitations(chunks, normalized);
+  if (citations.length > 0) {
+    return { answer, citations, refused: false, trace: { ...traceBase, repaired: false } };
+  }
+
+  // D-009's bounded repair: the answer is present but its citations did not
+  // resolve. Ask once more, enumerating the only IDs that are valid.
+  const validIds = chunks.slice(0, 6).map((c) => c.chunkId).join("\n");
+  try {
+    const repairPrompt = `Question: ${args.question}\n\nKeep this answer: ${answer}\n\nReturn the same answer with citations chosen only from these CHUNK_ID values:\n${validIds}\n\n${context}`;
+    const repaired = await chatJsonSchema<ModelOutput>(SYSTEM, repairPrompt, ANSWER_SCHEMA).catch(() =>
+      chatJson<ModelOutput>(SYSTEM, repairPrompt),
+    );
+    const repairedCitations = resolveCitations(chunks, normalizeOutput(repaired));
+    if (repairedCitations.length > 0) {
+      return {
+        answer: (normalizeOutput(repaired).answer ?? answer).trim(),
+        citations: repairedCitations,
+        refused: false,
+        trace: { ...traceBase, repaired: true },
+      };
+    }
+  } catch {
+    // Repair is best-effort; the refusal below is still honest.
+  }
+
+  return {
+    answer: REFUSAL,
+    citations: [],
+    refused: true,
+    reason: "no_citation",
+    trace: { ...traceBase, repaired: true, modelKeys },
+  };
 }
