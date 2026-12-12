@@ -15,13 +15,24 @@ const OVERLAP_CHARS = Math.floor(MAX_CHARS * 0.15);
 
 export function chunkPages(pages: PageBlock[]): ChunkInput[] {
   const chunks: ChunkInput[] = [];
+  let currentPage = 0;
+  let heading = "";
 
   for (const block of pages) {
+    if (block.page !== currentPage) {
+      currentPage = block.page;
+      heading = "";
+    }
+    if (block.type === "prose") {
+      const firstLine = block.text.trim().split("\n")[0].trim();
+      if (firstLine.length >= 3 && firstLine.length <= 160) heading = firstLine;
+    }
     if (block.type === "table" && block.rows && block.rows.length > 0) {
+      const prefix = heading ? `TABLE: ${heading}\n` : "";
       for (const content of splitTable(block.rows)) {
         chunks.push({
           page: block.page,
-          content,
+          content: prefix + content,
           contentType: "table",
           bbox: block.bbox,
           startOffset: block.startOffset,
