@@ -42,10 +42,16 @@ None. T14 (demo video) is a user action; T15 deferred by choice.
 - Scanned/image-only PDFs are detected and refused, not OCR'd. Disclosed in README.
 - Table reconstruction is heuristic. Real-world PDF with 121 table chunks verified (IRS 1040TT); table chunks now carry the table heading to avoid wrong-table answers. Merged cells/nested tables remain unverified.
 - ANN index deferred; pgvector sequential scan is acceptable at MVP scale.
+- Follow-up questions are rewritten into standalone queries; a rewrite failure falls back to the raw question.
+- Comparison answers can still favour one document when its chunks rank higher; the per-document cap mitigates but does not guarantee balance.
 
 ## Decisions made
 
 D-001 Postgres+pgvector · D-002 OpenRouter embeddings+chat · D-003 opaque sessions · D-004 pdfjs layout extraction · D-005 immediate version invalidation · D-006 hard delete + cleanup queue · D-007 no streaming · D-008 one-command startup · D-009 structured chunk-ID citations · D-010 calibrated similarity refusal · D-011 chat scope toggle. Full text: `docs/DECISIONS.md`.
+
+## Conversation diagnostic (2026-12-12)
+
+User conversation `351cc925-…`: 8 of 10 turns refused. Root cause measured: every refused query scored 0.22–0.32 cosine against its best chunk, below the 0.35 gate, so no LLM call happened. Follow-ups ("there should be", "still look into it") were embedded without conversation context. Fixed by query rewriting from history, a 0.2 hard floor (answer-level refusal still applies), per-document retrieval cap, an authoritative document list in the prompt and an explicit cross-document synthesis rule. Replay: 9/10 answered (was 3/10).
 
 ## Hardening results (2026-12-12)
 

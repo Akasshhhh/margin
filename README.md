@@ -30,7 +30,7 @@ The Next app rewrites `/api/*` to Express, so the session cookie stays same-orig
 2. **Upload** — the PDF is written to private disk under `server/uploads/` with a generated name. A version row is created as `processing`.
 3. **Extract** — PDF.js reads text items page by page with coordinates. Lines are rebuilt by y-position; table rows by column gaps. Every table chunk carries its table heading, so a numeric question is matched to the right table (for example income tax vs the Earned Income Credit table). Every chunk keeps its page, offsets and a content type (`prose`/`table`).
 4. **Chunk + embed** — ~700 tokens with 15% overlap, never crossing pages. Table chunks repeat their header row and never split a row. Embeddings are stored in `chunks.embedding vector(1536)`.
-5. **Ask** — the question is embedded with the same model, retrieved with cosine similarity across all your ready documents (or one, with the toggle), then answered from the excerpts.
+5. **Ask** — follow-ups are rewritten into standalone queries from the conversation, embedded with the same model, retrieved with cosine similarity across all your ready documents (or one, with the toggle) with a per-document cap, then answered from the excerpts. The prompt always carries the authoritative document list.
 6. **Citations** — the model may only return `chunk_id`s. The server checks each ID was in that request's retrieved set, belongs to you and to the active version, then resolves page and quote from the database. Model-written pages or quotes are ignored.
 
 ## Guarantees and how they are tested
