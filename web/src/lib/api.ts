@@ -106,6 +106,12 @@ export const api = {
       method: "DELETE",
     }),
 
+  retryDocument: (documentId: string) =>
+    request<{ document: DocumentSummary }>(
+      `/api/documents/${encodeURIComponent(documentId)}/retry`,
+      { method: "POST" },
+    ),
+
   chat: (body: ChatRequest) =>
     request<ChatResponse>("/api/chat", jsonBody(body)),
 

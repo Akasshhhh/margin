@@ -1,27 +1,31 @@
 @import "tailwindcss";
 
+/*
+  Visual system: an evidence archive.
+  Cool paper, blue-black ink, one oxide-red accent that marks only what the
+  product stands behind (citations, current state, destructive intent).
+  Newsreader carries text; IBM Plex Mono carries the record: page numbers,
+  versions, counts, status. No other color carries meaning.
+*/
 @theme {
-  --color-paper: #f3eee3;
-  --color-surface: #faf7ef;
-  --color-ink: #1c1a16;
-  --color-ink-soft: #5d584d;
-  --color-ink-faint: #706a5a;
-  --color-rule: #d9d1bf;
-  --color-accent: #b23a24;
-  --color-accent-deep: #8e2c19;
-  --color-moss: #466347;
-  --color-amber: #8f6c1f;
-  --color-danger: #9c2f22;
+  --color-paper: #f2f3ef;
+  --color-surface: #fbfbf8;
+  --color-sunken: #e9eae4;
+  --color-ink: #171a1d;
+  --color-ink-soft: #4a5055;
+  --color-ink-faint: #63696e;
+  --color-rule: #d5d7d0;
+  --color-rule-strong: #aeb2a9;
+  --color-accent: #a63b22;
+  --color-accent-deep: #7d2b17;
+  --color-accent-tint: #f6e9e2;
+  --color-good: #2f5a43;
+  --color-warn: #7a5a17;
+  --color-danger: #8f2a1c;
 
-  --font-sans:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial,
-    sans-serif;
-  --font-serif:
-    "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia,
-    serif;
-  --font-mono:
-    "SFMono-Regular", ui-monospace, Menlo, Consolas, "Liberation Mono",
-    monospace;
+  --font-sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-serif: "Newsreader", "Iowan Old Style", Palatino, Georgia, serif;
+  --font-mono: "IBM Plex Mono", "SFMono-Regular", ui-monospace, Menlo, monospace;
 }
 
 @layer base {
@@ -33,6 +37,9 @@
     background-color: var(--color-paper);
     color: var(--color-ink);
     font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.55;
+    text-wrap: pretty;
   }
 
   ::selection {
@@ -44,53 +51,97 @@
     outline: 2px solid var(--color-accent);
     outline-offset: 2px;
   }
+
+  .prose-quiet {
+    text-wrap: pretty;
+  }
+
+  .balance {
+    text-wrap: balance;
+  }
 }
 
 @layer components {
+  /* ---- type roles ---- */
+  .type-display {
+    font-family: var(--font-serif);
+    font-size: clamp(2rem, 1.6rem + 1.6vw, 2.75rem);
+    line-height: 1.06;
+    letter-spacing: -0.015em;
+    font-weight: 500;
+    text-wrap: balance;
+  }
+
+  .type-title {
+    font-family: var(--font-serif);
+    font-size: 1.375rem;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    font-weight: 500;
+  }
+
+  .type-body {
+    font-family: var(--font-serif);
+    font-size: 1.0625rem;
+    line-height: 1.65;
+    max-width: 66ch;
+  }
+
+  .type-meta {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.5;
+    letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-ink-faint);
+  }
+
+  /* ---- controls ---- */
   .btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
-    border: 1px solid var(--color-rule);
-    border-radius: 3px;
+    border: 1px solid var(--color-rule-strong);
+    border-radius: 2px;
     background-color: var(--color-surface);
     color: var(--color-ink);
     padding: 0.5rem 0.875rem;
-    font-size: 0.875rem;
+    font-size: 13px;
     font-weight: 500;
     line-height: 1.25;
     cursor: pointer;
     transition:
-      background-color 140ms ease,
-      border-color 140ms ease,
-      color 140ms ease;
+      background-color 160ms ease,
+      border-color 160ms ease,
+      color 160ms ease;
   }
 
   .btn:hover:not(:disabled) {
-    border-color: color-mix(in oklab, var(--color-ink) 35%, transparent);
+    border-color: var(--color-ink);
   }
 
   .btn:disabled {
     cursor: not-allowed;
-    opacity: 0.5;
+    opacity: 0.45;
   }
 
   .btn-primary {
-    border-color: var(--color-accent);
-    background-color: var(--color-accent);
-    color: #fdfaf3;
+    border-color: var(--color-ink);
+    background-color: var(--color-ink);
+    color: var(--color-surface);
   }
 
   .btn-primary:hover:not(:disabled) {
-    border-color: var(--color-accent-deep);
-    background-color: var(--color-accent-deep);
+    border-color: var(--color-accent);
+    background-color: var(--color-accent);
   }
 
   .btn-quiet {
     border-color: transparent;
     background-color: transparent;
     color: var(--color-ink-soft);
+    padding-inline: 0.5rem;
   }
 
   .btn-quiet:hover:not(:disabled) {
@@ -102,20 +153,20 @@
   .btn-danger {
     border-color: var(--color-danger);
     background-color: var(--color-danger);
-    color: #fdfaf3;
+    color: var(--color-surface);
   }
 
   .field {
     display: block;
     width: 100%;
-    border: 1px solid var(--color-rule);
-    border-radius: 3px;
+    border: 1px solid var(--color-rule-strong);
+    border-radius: 2px;
     background-color: var(--color-surface);
     color: var(--color-ink);
-    padding: 0.6rem 0.75rem;
-    font-size: 0.9375rem;
+    padding: 0.55rem 0.7rem;
+    font-size: 14px;
     line-height: 1.45;
-    transition: border-color 140ms ease;
+    transition: border-color 160ms ease;
   }
 
   .field::placeholder {
@@ -123,12 +174,89 @@
   }
 
   .field:hover:not(:disabled) {
-    border-color: color-mix(in oklab, var(--color-ink) 30%, transparent);
+    border-color: var(--color-ink-soft);
   }
 
   .field:disabled {
     cursor: not-allowed;
     opacity: 0.6;
+  }
+
+  /* ---- record furniture ---- */
+  .rule-top {
+    border-top: 1px solid var(--color-ink);
+  }
+
+  .rule-hair {
+    border-color: var(--color-rule);
+  }
+
+  /* The accent's one structural job: marking where a quotation begins. */
+  .quote-rule {
+    border-left: 2px solid var(--accent, var(--color-accent));
+    padding-left: 1rem;
+  }
+
+  /* ---- status marks: a square + mono, not a rounded pill ---- */
+  .status-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    letter-spacing: 0.03em;
+    line-height: 1;
+    white-space: nowrap;
+    color: var(--color-ink-soft);
+  }
+
+  .status-mark::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    background-color: currentColor;
+  }
+
+  .status-ready::before {
+    background-color: var(--color-good);
+  }
+
+  .status-processing::before {
+    background-color: var(--color-warn);
+    animation: blink 1.6s steps(2, jump-none) infinite;
+  }
+
+  .status-failed::before,
+  .status-none::before {
+    background-color: var(--color-danger);
+  }
+
+  .status-failed {
+    color: var(--color-danger);
+  }
+}
+
+/* ---- motion: one authored gesture, the arrival of an answer ---- */
+@keyframes answer-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+.answer-in {
+  animation: answer-in 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.15;
   }
 }
 

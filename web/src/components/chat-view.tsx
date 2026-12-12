@@ -1,19 +1,44 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { api, errorMessage, isUnauthorized } from "@/lib/api";
-import type { Citation, DocumentSummary } from "@/lib/types";
-import { Spinner } from "./spinner";
+import type {
+  ChatAnswered,
+  ChatIndexing,
+  Citation,
+  DocumentSummary,
+  PendingDocument,
+} from "@/lib/types";
+import { DocIcon, Spinner } from "./spinner";
 
 type Scope = "all" | "document";
 
-type Turn = {
-  role: "user" | "assistant";
-  content: string;
-  citations: Citation[];
-  refused?: boolean;
-};
+/** Where the question stands while it waits on a reindex. */
+type Wait =
+  | { kind: "indexing"; pending: PendingDocument[] }
+  | { kind: "failed"; pending: PendingDocument[] }
+  | { kind: "slow"; pending: PendingDocument[] };
+
+type Turn =
+  | { role: "user"; content: string }
+  | { role: "assistant"; answered: ChatAnswered }
+  | { role: "wait"; wait: Wait; question: string; documentId: string | null; conversationId: string | null };
+
+const POLL_FALLBACK_MS = 2000;
+const SLOW_AFTER_MS = 120_000;
+
+// Kept out of the component so the render purity rule sees no clock read.
+function nowMs(): number {
+  return Date.now();
+}
 
 function CitationDrawer({
   citation,
@@ -23,11 +48,30 @@ function CitationDrawer({
   onClose: () => void;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     closeRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab" || !panelRef.current) return;
+      // Focus trap: keep Tab inside the panel while it is open.
+      const focusable = panelRef.current.querySelectorAll<HTMLElement>(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     document.addEventListener("keydown", onKey);
     const previousOverflow = document.body.style.overflow;
@@ -45,16 +89,17 @@ function CitationDrawer({
         aria-label="Close source panel"
         tabIndex={-1}
         onClick={onClose}
-        className="absolute inset-0 h-full w-full cursor-default bg-ink/30"
+        className="absolute inset-0 h-full w-full cursor-default bg-ink/35"
       />
       <aside
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="citation-heading"
-        className="absolute inset-y-0 right-0 flex w-full max-w-md flex-col border-l border-rule bg-surface shadow-2xl"
+        className="absolute inset-y-0 right-0 flex w-full max-w-[29rem] flex-col border-l border-ink bg-surface shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-rule px-5 py-3">
-          <h2 id="citation-heading" className="font-serif text-lg">
+          <h2 id="citation-heading" className="type-meta !text-ink">
             Source
           </h2>
           <button
@@ -64,7 +109,12 @@ function CitationDrawer({
             onClick={onClose}
             aria-label="Close source panel"
           >
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="h-4 w-4">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              className="h-4 w-4"
+            >
               <path
                 d="m6 6 12 12M18 6 6 18"
                 stroke="currentColor"
@@ -72,23 +122,67 @@ function CitationDrawer({
                 strokeLinecap="round"
               />
             </svg>
+            <span className="text-xs">Esc</span>
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-6">
-          <p className="font-mono text-xs text-ink-soft">Page {citation.page}</p>
-          <h3 className="mt-1.5 font-serif text-2xl leading-snug">
+        <div className="flex-1 overflow-y-auto px-6 py-6">
+          <div className="flex items-baseline gap-3 border-b border-rule pb-4">
+            <span className="font-mono text-3xl leading-none text-accent tabular-nums">
+              {String(citation.page).padStart(2, "0")}
+            </span>
+            <span className="type-meta">page</span>
+          </div>
+          <h3 className="mt-4 flex items-start gap-2 font-serif text-[1.35rem] leading-snug">
+            <DocIcon className="mt-1.5 h-4 w-4 shrink-0 text-ink-faint" />
             {citation.documentName}
           </h3>
-          <blockquote className="mt-6 border-l-2 border-accent pl-4 font-serif text-[1.02rem] leading-7 text-ink">
-            {citation.quote}
-          </blockquote>
-          <p className="mt-8 text-xs leading-relaxed text-ink-faint">
-            Quoted exactly as stored when the answer was generated.
-          </p>
+          <figure className="mt-6">
+            <blockquote className="quote-rule font-serif text-[1.05rem] leading-7 text-ink">
+              {citation.quote}
+            </blockquote>
+            <figcaption className="type-meta mt-4">
+              Stored excerpt, quoted exactly as it was when the answer was
+              written.
+            </figcaption>
+          </figure>
         </div>
       </aside>
     </div>
+  );
+}
+
+function CitationMark({
+  citation,
+  index,
+  onOpen,
+}: {
+  citation: Citation;
+  index: number;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`Open source ${index + 1}: ${citation.documentName}, page ${citation.page}`}
+      className="group flex w-full items-baseline gap-3 border-t border-rule py-2 text-left transition-colors hover:bg-sunken/60 focus-visible:bg-sunken/60"
+    >
+      <span className="w-6 shrink-0 font-mono text-[11px] tabular-nums text-accent">
+        {index + 1}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-serif text-sm leading-snug text-ink">
+          {citation.documentName}
+        </span>
+        <span className="type-meta mt-0.5 block truncate">
+          {citation.quote}
+        </span>
+      </span>
+      <span className="type-meta shrink-0 !text-ink-soft">
+        p.{citation.page}
+      </span>
+    </button>
   );
 }
 
@@ -103,13 +197,24 @@ export function ChatView() {
   const [question, setQuestion] = useState("");
   const [pending, setPending] = useState(false);
   const [chatError, setChatError] = useState("");
-  const [selectedCitation, setSelectedCitation] = useState<Citation | null>(null);
+  const [selectedCitation, setSelectedCitation] = useState<Citation | null>(
+    null,
+  );
 
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const attemptStart = useRef(0);
+  // Guards against a scope change mid-wait resuming a stale question.
+  const waitToken = useRef(0);
 
-  const readyDocuments =
-    documents?.filter((document) => document.status === "ready") ?? [];
+  // A document being reindexed stays selectable: asking about it is what
+  // surfaces the "indexing" state, and the question is re-sent once ready.
+  const selectableDocuments =
+    documents?.filter(
+      (document) =>
+        document.status === "ready" || document.status === "processing",
+    ) ?? [];
   const hasDocuments = (documents?.length ?? 0) > 0;
   const canAsk = scope === "all" ? hasDocuments : Boolean(documentId);
 
@@ -117,12 +222,16 @@ export function ChatView() {
     setDocuments(next);
     setDocumentsError("");
     setDocumentId((current) => {
-      const stillReady = next.some(
-        (document) => document.id === current && document.status === "ready",
+      const stillUsable = next.some(
+        (document) =>
+          document.id === current &&
+          (document.status === "ready" || document.status === "processing"),
       );
-      return stillReady
+      return stillUsable
         ? current
-        : (next.find((document) => document.status === "ready")?.id ?? "");
+        : (next.find((document) => document.status === "ready")?.id ??
+            next.find((document) => document.status === "processing")?.id ??
+            "");
     });
   }, []);
 
@@ -175,15 +284,126 @@ export function ChatView() {
     endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
   }, [messages.length, pending]);
 
+  useEffect(
+    () => () => {
+      if (pollTimer.current) clearTimeout(pollTimer.current);
+    },
+    [],
+  );
+
   const closeCitation = useCallback(() => setSelectedCitation(null), []);
 
   const resetConversation = useCallback(() => {
+    waitToken.current += 1;
+    if (pollTimer.current) clearTimeout(pollTimer.current);
     setMessages([]);
     setConversationId(null);
     setChatError("");
+    setPending(false);
   }, []);
 
-  async function submit(event?: FormEvent<HTMLFormElement>) {
+  function replaceWait(wait: Wait | null) {
+    setMessages((previous) => {
+      const last = previous[previous.length - 1];
+      if (last?.role !== "wait") return previous;
+      return wait ? [...previous.slice(0, -1), { ...last, wait }] : previous.slice(0, -1);
+    });
+  }
+
+  /** Send one question and render whatever the API says it is: answer, indexing, failure. */
+  async function ask(
+    asked: string,
+    args: {
+      documentId: string | null;
+      conversationId: string | null;
+      token: number;
+      appendUser?: boolean;
+    },
+  ) {
+    if (args.appendUser) {
+      setMessages((previous) => [
+        ...previous,
+        { role: "user", content: asked },
+      ]);
+    }
+    setPending(true);
+    setChatError("");
+
+    let response;
+    try {
+      response = await api.chat({
+        question: asked,
+        documentId: args.documentId,
+        conversationId: args.conversationId,
+      });
+    } catch (err) {
+      if (isUnauthorized(err)) {
+        window.location.replace("/login");
+        return;
+      }
+      if (args.appendUser) {
+        setMessages((previous) => previous.slice(0, -1));
+        setQuestion(asked);
+      }
+      setChatError(errorMessage(err));
+      setPending(false);
+      inputRef.current?.focus();
+      return;
+    }
+
+    if (waitToken.current !== args.token) return;
+
+    if (response.status !== "indexing") {
+      const answered = response;
+      setConversationId(answered.conversationId);
+      replaceWait(null);
+      setMessages((previous) => [...previous, { role: "assistant", answered }]);
+      setPending(false);
+      return;
+    }
+
+    // status: "indexing" — nothing was persisted; resend the same question later.
+    const indexing: ChatIndexing = response;
+    attemptStart.current = nowMs();
+    const wait: Wait = indexing.failed
+      ? { kind: "failed", pending: indexing.pendingDocuments }
+      : { kind: "indexing", pending: indexing.pendingDocuments };
+
+    setMessages((previous) => {
+      const base =
+        previous[previous.length - 1]?.role === "wait"
+          ? previous.slice(0, -1)
+          : previous;
+      return [
+        ...base,
+        {
+          role: "wait",
+          wait,
+          question: asked,
+          documentId: args.documentId,
+          conversationId: args.conversationId,
+        },
+      ];
+    });
+    setPending(false);
+    void loadDocuments();
+
+    if (indexing.failed) return;
+
+    const delay = indexing.retryAfterMs > 0 ? indexing.retryAfterMs : POLL_FALLBACK_MS;
+    if (pollTimer.current) clearTimeout(pollTimer.current);
+    pollTimer.current = setTimeout(() => {
+      if (waitToken.current !== args.token) return;
+      if (Date.now() - attemptStart.current > SLOW_AFTER_MS) {
+        replaceWait({ kind: "slow", pending: indexing.pendingDocuments });
+        void loadDocuments();
+        return;
+      }
+      void ask(asked, { ...args, appendUser: false });
+    }, delay);
+  }
+
+  function submit(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
     const trimmed = question.trim();
     if (!trimmed || pending) return;
@@ -193,81 +413,86 @@ export function ChatView() {
       return;
     }
 
-    setMessages((previous) => [
-      ...previous,
-      { role: "user", content: trimmed, citations: [] },
-    ]);
+    const token = waitToken.current + 1;
+    waitToken.current = token;
+    if (pollTimer.current) clearTimeout(pollTimer.current);
     setQuestion("");
-    setPending(true);
-    setChatError("");
-
-    try {
-      const response = await api.chat({
-        question: trimmed,
-        documentId: scope === "document" ? documentId : null,
-        conversationId,
-      });
-      setConversationId(response.conversationId);
-      setMessages((previous) => [
-        ...previous,
-        {
-          role: "assistant",
-          content: response.answer,
-          citations: response.citations,
-          refused: response.refused,
-        },
-      ]);
-    } catch (err) {
-      if (isUnauthorized(err)) {
-        window.location.replace("/login");
-        return;
-      }
-      setMessages((previous) => previous.slice(0, -1));
-      setQuestion(trimmed);
-      setChatError(errorMessage(err));
-      inputRef.current?.focus();
-    } finally {
-      setPending(false);
-    }
+    void ask(trimmed, {
+      documentId: scope === "document" ? documentId : null,
+      conversationId,
+      token,
+      appendUser: true,
+    });
   }
 
   function onComposerKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      void submit();
+      submit();
     }
   }
 
   function newConversation() {
-    setMessages([]);
-    setConversationId(null);
+    resetConversation();
     setQuestion("");
-    setChatError("");
     inputRef.current?.focus();
   }
 
+  function askAgain(wait: Wait, asked: string, docId: string | null, convo: string | null) {
+    const token = waitToken.current + 1;
+    waitToken.current = token;
+    if (pollTimer.current) clearTimeout(pollTimer.current);
+    setMessages((previous) => previous.slice(0, -1));
+    void ask(asked, { documentId: docId, conversationId: convo, token });
+  }
+
+  async function retryDocument(documentIdToRetry: string) {
+    setChatError("");
+    try {
+      await api.retryDocument(documentIdToRetry);
+    } catch (err) {
+      if (isUnauthorized(err)) {
+        window.location.replace("/login");
+        return;
+      }
+      setChatError(errorMessage(err));
+      return;
+    }
+    void loadDocuments();
+    // Indexing restarted: poll again with the same question.
+    const last = messages[messages.length - 1];
+    if (last?.role === "wait") {
+      askAgain(
+        { kind: "indexing", pending: last.wait.pending },
+        last.question,
+        last.documentId,
+        last.conversationId,
+      );
+    }
+  }
+
   return (
-    <div className="mx-auto w-full max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-ink pb-5">
-        <div>
-          <h1 className="font-serif text-4xl tracking-tight sm:text-5xl">Chat</h1>
-          <p className="mt-2 max-w-xl text-sm leading-relaxed text-ink-soft">
-            Answers come only from your documents, with the source page
-            attached.
-          </p>
+    <div className="mx-auto w-full max-w-5xl px-4 pb-10 pt-10 sm:px-8 sm:pt-14">
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-ink pb-4">
+        <h1 className="type-display">Chat</h1>
+        <div className="flex items-center gap-2 pb-1">
+          {messages.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-quiet"
+              onClick={newConversation}
+            >
+              New conversation
+            </button>
+          )}
         </div>
-        {messages.length > 0 && (
-          <button type="button" className="btn btn-quiet" onClick={newConversation}>
-            New conversation
-          </button>
-        )}
       </header>
 
-      <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3">
+      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-3">
         <div
           role="group"
           aria-label="Answer scope"
-          className="inline-flex border border-rule bg-surface p-0.5"
+          className="inline-flex border border-rule-strong bg-surface"
         >
           <button
             type="button"
@@ -277,7 +502,7 @@ export function ChatView() {
               setScope("all");
               setChatError("");
             }}
-            className={`px-3 py-1.5 text-sm transition-colors ${
+            className={`px-3 py-1.5 text-[13px] transition-colors ${
               scope === "all"
                 ? "bg-ink text-paper"
                 : "text-ink-soft hover:text-ink"
@@ -288,13 +513,13 @@ export function ChatView() {
           <button
             type="button"
             aria-pressed={scope === "document"}
-            disabled={readyDocuments.length === 0}
+            disabled={selectableDocuments.length === 0}
             onClick={() => {
               if (scope !== "document") resetConversation();
               setScope("document");
               setChatError("");
             }}
-            className={`px-3 py-1.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+            className={`border-l border-rule-strong px-3 py-1.5 text-[13px] transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
               scope === "document"
                 ? "bg-ink text-paper"
                 : "text-ink-soft hover:text-ink"
@@ -306,20 +531,21 @@ export function ChatView() {
 
         {scope === "document" && (
           <div className="flex flex-wrap items-center gap-2">
-            {readyDocuments.length > 0 ? (
-              <label className="flex items-center gap-2 text-xs text-ink-soft">
-                Document
+            {selectableDocuments.length > 0 ? (
+              <label className="flex min-w-0 items-center gap-2 text-xs text-ink-soft">
+                <span className="type-meta shrink-0">document</span>
                 <select
                   value={documentId}
                   onChange={(event) => {
                     resetConversation();
                     setDocumentId(event.target.value);
                   }}
-                  className="field max-w-[17rem] py-1.5 text-sm"
+                  className="field max-w-[17rem] truncate py-1 text-[13px]"
                 >
-                  {readyDocuments.map((document) => (
+                  {selectableDocuments.map((document) => (
                     <option key={document.id} value={document.id}>
                       {document.name}
+                      {document.status === "processing" ? " · indexing" : ""}
                     </option>
                   ))}
                 </select>
@@ -329,7 +555,7 @@ export function ChatView() {
                 No indexed documents yet.{" "}
                 <Link
                   href="/"
-                  className="underline decoration-rule underline-offset-4 hover:decoration-accent"
+                  className="underline decoration-rule-strong underline-offset-4 hover:decoration-accent"
                 >
                   Add one in the library
                 </Link>
@@ -347,7 +573,7 @@ export function ChatView() {
         )}
 
         {documents === null && !documentsError && (
-          <span className="flex items-center gap-2 font-mono text-[11px] text-ink-faint">
+          <span className="type-meta flex items-center gap-2">
             <Spinner className="h-3 w-3" />
             loading documents
           </span>
@@ -355,11 +581,11 @@ export function ChatView() {
       </div>
 
       {documentsError && (
-        <div className="mt-4 border-l-2 border-danger bg-danger/5 px-3 py-2 text-sm text-danger">
+        <div className="mt-4 border border-danger/40 bg-accent-tint px-3 py-2 text-sm text-danger">
           <p role="alert">{documentsError}</p>
           <button
             type="button"
-            className="btn btn-quiet mt-1 px-0 py-0 text-xs text-danger underline underline-offset-4"
+            className="mt-1 text-xs underline underline-offset-4"
             onClick={() => void loadDocuments()}
           >
             Try again
@@ -370,101 +596,246 @@ export function ChatView() {
       <div
         aria-live="polite"
         aria-relevant="additions"
-        className="mt-8 min-h-[16rem] space-y-8"
+        className="mt-6 grid gap-8 pb-6 min-[980px]:grid-cols-[minmax(0,1fr)_15rem] min-[980px]:items-start min-[980px]:gap-12"
       >
-        {messages.length === 0 && !pending && (
-          <div className="border-y border-rule py-12">
-            <p className="font-serif text-2xl">Ask a question to begin.</p>
-            <p className="mt-2 max-w-md text-sm leading-relaxed text-ink-soft">
-              Start with something specific: a section, a figure, a date. If the
-              answer is not in your documents, you will be told so instead of
-              being given a guess.
-            </p>
-          </div>
-        )}
-
-        {messages.map((turn, index) =>
-          turn.role === "user" ? (
-            <div key={`${index}-user`} className="flex justify-end">
-              <div className="max-w-[85%] border-l-2 border-accent bg-surface px-4 py-3 text-[0.95rem] leading-relaxed whitespace-pre-wrap">
-                <span className="sr-only">You asked: </span>
-                {turn.content}
-              </div>
+        <div className="min-w-0 space-y-8">
+          {messages.length === 0 && !pending && (
+            <div className="border-y border-rule py-12">
+              <p className="font-serif text-2xl">Ask a question to begin.</p>
+              <p className="mt-2 max-w-[46ch] text-sm leading-relaxed text-ink-soft prose-quiet">
+                Start with something specific: a section, a figure, a date. If
+                the answer is not in your documents, you will be told so
+                instead of being given a guess.
+              </p>
             </div>
-          ) : (
-            <article key={`${index}-assistant`} className="max-w-[68ch]">
-              <span className="sr-only">Answer: </span>
-              {turn.refused ? (
-                <div className="border-l-2 border-danger bg-danger/5 px-4 py-3">
-                  <p className="font-serif text-lg">Not found in your documents</p>
-                  <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-                    Nothing indexed matches this question. Try different wording,
-                    or add the document that covers it.
+          )}
+
+          {messages.map((turn, index) => {
+            if (turn.role === "user") {
+              return (
+                <div key={`${index}-user`} className="flex gap-4">
+                  <span className="type-meta w-6 shrink-0 pt-1 text-right">
+                    Q
+                  </span>
+                  <p className="min-w-0 max-w-[60ch] font-serif text-[1.2rem] leading-snug whitespace-pre-wrap text-ink">
+                    <span className="sr-only">You asked: </span>
+                    {turn.content}
                   </p>
                 </div>
-              ) : (
-                <p className="text-[0.98rem] leading-7 whitespace-pre-wrap">
-                  {turn.content}
-                </p>
-              )}
+              );
+            }
 
-              {turn.citations.length > 0 && (
-                <div
-                  role="group"
-                  aria-label="Sources for this answer"
-                  className="mt-3 flex flex-wrap gap-2"
-                >
-                  {turn.citations.map((citation, citationIndex) => (
-                    <button
-                      key={`${citation.chunkId}-${citationIndex}`}
-                      type="button"
-                      onClick={() => setSelectedCitation(citation)}
-                      aria-label={`Open source: ${citation.documentName}, page ${citation.page}`}
-                      className="inline-flex max-w-[18rem] items-center gap-2 border border-rule bg-surface px-2.5 py-1 text-left text-xs transition-colors hover:border-accent"
-                    >
-                      <span className="shrink-0 font-mono text-[11px] text-accent">
-                        p.{citation.page}
+            if (turn.role === "wait") {
+              const names = turn.wait.pending.map((d) => d.name).join(", ");
+              if (turn.wait.kind === "failed") {
+                return (
+                  <div
+                    key={`${index}-wait`}
+                    className="ml-10 max-w-[60ch] border border-danger/40 bg-accent-tint px-4 py-3"
+                  >
+                    <p className="flex items-center gap-2 font-serif text-lg text-danger">
+                      Indexing failed
+                    </p>
+                    <p className="mt-1 text-sm leading-relaxed text-ink-soft prose-quiet">
+                      {names || "The document"} could not be indexed, so the
+                      question was not answered. Retry indexing, then ask
+                      again.
+                    </p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {turn.wait.pending[0] && (
+                        <button
+                          type="button"
+                          className="btn px-3 py-1 text-xs"
+                          onClick={() => void retryDocument(turn.wait.pending[0].id)}
+                        >
+                          Retry indexing
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-quiet px-3 py-1 text-xs"
+                        onClick={() =>
+                          askAgain(
+                            turn.wait,
+                            turn.question,
+                            turn.documentId,
+                            turn.conversationId,
+                          )
+                        }
+                      >
+                        Ask again
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+              return (
+                <div key={`${index}-wait`} className="ml-10 max-w-[60ch]">
+                  <div className="flex items-center gap-3">
+                    <span
+                      aria-hidden="true"
+                      className="h-2 w-2 animate-pulse bg-warn"
+                    />
+                    <p className="font-serif text-lg">
+                      {turn.wait.kind === "slow"
+                        ? "This update is taking longer than usual."
+                        : "New version received. Indexing now."}
+                    </p>
+                  </div>
+                  <p className="mt-1.5 pl-5 text-sm leading-relaxed text-ink-soft prose-quiet">
+                    {turn.wait.kind === "slow" ? (
+                      <>
+                        {names} is still processing after two minutes. You can
+                        wait, or ask again once it shows ready in the library.
+                      </>
+                    ) : (
+                      <>
+                        I&rsquo;ll answer as soon as {names || "the document"}{" "}
+                        is ready. Nothing was saved; the same question is
+                        re-sent automatically.
+                      </>
+                    )}
+                  </p>
+                  <div className="mt-3 flex flex-wrap items-center gap-3 pl-5">
+                    {turn.wait.kind !== "slow" && (
+                      <span className="type-meta flex items-center gap-2">
+                        <Spinner className="h-3 w-3" />
+                        checking every 2s
                       </span>
-                      <span className="truncate">{citation.documentName}</span>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-quiet px-2 py-1 text-xs"
+                      onClick={() =>
+                        askAgain(
+                          turn.wait,
+                          turn.question,
+                          turn.documentId,
+                          turn.conversationId,
+                        )
+                      }
+                    >
+                      Ask again
                     </button>
-                  ))}
+                    <Link
+                      href="/"
+                      className="text-xs text-ink-soft underline decoration-rule-strong underline-offset-4 hover:decoration-accent"
+                    >
+                      Library
+                    </Link>
+                  </div>
                 </div>
-              )}
-            </article>
-          ),
-        )}
+              );
+            }
 
-        {pending && (
-          <div className="flex items-center gap-3 text-sm text-ink-soft" role="status">
-            <Spinner />
-            Searching your documents…
+            const { answered } = turn;
+            const noCitations = answered.citations.length === 0;
+            return (
+              <article
+                key={`${index}-assistant`}
+                className="answer-in flex gap-4"
+              >
+                <span className="type-meta w-6 shrink-0 pt-1.5 text-right">
+                  A
+                </span>
+                <div className="min-w-0 max-w-[64ch] flex-1">
+                  <span className="sr-only">Answer: </span>
+                  {answered.refused || noCitations ? (
+                    <div className="border border-rule-strong bg-surface px-4 py-3">
+                      <p className="font-serif text-lg">
+                        Not found in your documents
+                      </p>
+                      <p className="mt-1 text-sm leading-relaxed text-ink-soft prose-quiet">
+                        Nothing indexed matches this question. Try different
+                        wording, or add the document that covers it.
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="font-serif text-[1.08rem] leading-[1.7] whitespace-pre-wrap text-ink prose-quiet">
+                      {answered.answer}
+                    </p>
+                  )}
+
+                  {answered.excludedDocuments &&
+                    answered.excludedDocuments.length > 0 && (
+                      <p className="type-meta mt-3 !text-ink-soft">
+                        Not used:{" "}
+                        {answered.excludedDocuments.map((d) => d.name).join(", ")}{" "}
+                        {answered.excludedDocuments.length === 1
+                          ? "is"
+                          : "are"}{" "}
+                        updating.
+                      </p>
+                    )}
+
+                  {answered.citations.length > 0 && (
+                    <div className="mt-4">
+                      <p className="type-meta mb-1">
+                        Sources · {answered.citations.length}
+                      </p>
+                      <div role="group" aria-label="Sources for this answer">
+                        {answered.citations.map((citation, citationIndex) => (
+                          <CitationMark
+                            key={`${citation.chunkId}-${citationIndex}`}
+                            citation={citation}
+                            index={citationIndex}
+                            onOpen={() => setSelectedCitation(citation)}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+
+          {pending && (
+            <div
+              className="ml-10 flex items-center gap-3 text-sm text-ink-soft"
+              role="status"
+            >
+              <Spinner />
+              Searching your documents…
+            </div>
+          )}
+
+          <div ref={endRef} />
+        </div>
+
+        {/* the source rail: evidence at a glance on wide screens */}
+        <aside
+          aria-label="Evidence"
+          className="hidden min-[980px]:sticky min-[980px]:top-20 min-[980px]:block"
+        >
+          <div className="border-t border-ink pt-2">
+            <p className="type-meta">Evidence</p>
+            <EvidenceRail messages={messages} onOpen={setSelectedCitation} />
           </div>
-        )}
-
-        <div ref={endRef} />
+        </aside>
       </div>
 
       {chatError && (
         <p
           role="alert"
-          className="mt-6 border-l-2 border-danger bg-danger/5 px-3 py-2 text-sm text-danger"
+          className="mt-4 border border-danger/40 bg-accent-tint px-3 py-2 text-sm text-danger"
         >
           {chatError}
         </p>
       )}
 
       <form
-        onSubmit={(event) => void submit(event)}
-        className="mt-8 border-t border-rule pt-5"
+        onSubmit={submit}
+        className="sticky bottom-0 mt-4 border-t border-ink bg-paper/95 pt-3 pb-3 backdrop-blur-sm"
       >
         <label htmlFor="question" className="sr-only">
           Your question
         </label>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+        <div className="flex items-end gap-2 border border-rule-strong bg-surface focus-within:border-ink">
           <textarea
             id="question"
             ref={inputRef}
-            rows={2}
+            rows={1}
             value={question}
             maxLength={2000}
             onChange={(event) => setQuestion(event.target.value)}
@@ -476,40 +847,83 @@ export function ChatView() {
                 : "Ask about the selected document"
             }
             aria-describedby="composer-hint"
-            className="field min-h-16 resize-y"
+            className="min-h-12 w-full resize-none bg-transparent px-3 py-3 font-serif text-[1.05rem] leading-snug text-ink outline-none placeholder:text-ink-faint disabled:opacity-60"
           />
           <button
             type="submit"
-            className="btn btn-primary w-full sm:w-auto"
+            className="btn btn-primary m-1.5 shrink-0"
             disabled={pending || !question.trim() || !canAsk}
           >
             {pending && <Spinner />}
             {pending ? "Asking…" : "Ask"}
           </button>
         </div>
-        <p id="composer-hint" className="mt-2 font-mono text-[11px] text-ink-faint">
-          Enter sends, Shift + Enter adds a line.
-        </p>
-        {!canAsk && documents !== null && !documentsError && (
-          <p className="mt-2 text-xs text-ink-soft">
-            {hasDocuments
-              ? "Choose a ready document to ask within it."
-              : "Your library is empty. "}
-            {!hasDocuments && (
-              <Link
-                href="/"
-                className="underline decoration-rule underline-offset-4 hover:decoration-accent"
-              >
-                Upload a PDF first
-              </Link>
-            )}
+        <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-2">
+          <p id="composer-hint" className="type-meta">
+            Enter sends · Shift + Enter adds a line
           </p>
-        )}
+          {!canAsk && documents !== null && !documentsError && (
+            <p className="text-xs text-ink-soft">
+              {hasDocuments
+                ? "Choose a ready document to ask within it."
+                : "Your library is empty. "}
+              {!hasDocuments && (
+                <Link
+                  href="/"
+                  className="underline decoration-rule-strong underline-offset-4 hover:decoration-accent"
+                >
+                  Upload a PDF first
+                </Link>
+              )}
+            </p>
+          )}
+        </div>
       </form>
 
       {selectedCitation && (
         <CitationDrawer citation={selectedCitation} onClose={closeCitation} />
       )}
     </div>
+  );
+}
+
+function EvidenceRail({
+  messages,
+  onOpen,
+}: {
+  messages: Turn[];
+  onOpen: (citation: Citation) => void;
+}) {
+  const citations: Citation[] = [];
+  for (const turn of messages) {
+    if (turn.role === "assistant") citations.push(...turn.answered.citations);
+  }
+  if (citations.length === 0) {
+    return (
+      <p className="mt-2 max-w-[28ch] text-xs leading-relaxed text-ink-faint">
+        Sources for each answer collect here: document, page, and the stored
+        quote.
+      </p>
+    );
+  }
+  return (
+    <ol className="mt-2 max-h-[60vh] overflow-y-auto">
+      {citations.map((citation, index) => (
+        <li key={`${citation.chunkId}-${index}`}>
+          <button
+            type="button"
+            onClick={() => onOpen(citation)}
+            className="flex w-full items-baseline gap-2 border-b border-rule py-2 text-left hover:bg-sunken/60"
+          >
+            <span className="font-mono text-[11px] tabular-nums text-accent">
+              p.{citation.page}
+            </span>
+            <span className="min-w-0 flex-1 truncate font-serif text-sm">
+              {citation.documentName}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ol>
   );
 }

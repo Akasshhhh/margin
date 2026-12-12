@@ -57,17 +57,44 @@ export function AuthView({ mode }: { mode: Mode }) {
 
   return (
     <div className="flex min-h-full flex-1 flex-col">
-      <header className="mx-auto w-full max-w-5xl px-5 py-6 sm:px-8">
-        <Link
-          href="/"
-          className="font-serif text-xl leading-none tracking-tight"
-        >
-          ViralLens
-        </Link>
+      <header className="border-b border-rule">
+        <div className="mx-auto flex h-14 w-full max-w-6xl items-center px-4 sm:px-8">
+          <Link
+            href="/"
+            className="flex items-center gap-2 font-serif text-[1.2rem] leading-none tracking-tight"
+          >
+            ViralLens
+            <span aria-hidden="true" className="mt-0.5 h-1.5 w-1.5 bg-accent" />
+          </Link>
+        </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-5xl flex-1 justify-center px-5 pb-24 pt-10 sm:px-8 sm:pt-20">
-        <div className="w-full max-w-sm">
+      <main className="mx-auto grid w-full max-w-6xl flex-1 gap-12 px-4 pb-24 pt-12 sm:px-8 sm:pt-16 lg:grid-cols-[minmax(0,1fr)_23rem] lg:gap-20 lg:pt-24">
+        <section aria-labelledby="auth-intro" className="max-w-xl">
+          <h1 id="auth-intro" className="type-display">
+            Your documents,
+            <br />
+            answerable.
+          </h1>
+          <p className="mt-5 max-w-[44ch] font-serif text-lg leading-relaxed text-ink-soft">
+            Upload a contract, a policy, a manual. Ask it a question. Get the
+            answer, and the page it came from.
+          </p>
+
+          <dl className="mt-10 hidden max-w-md grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-3 border-t border-ink pt-4 text-sm sm:grid">
+            <dt className="type-meta pt-0.5">private</dt>
+            <dd>Only you can open what you upload or ask.</dd>
+            <dt className="type-meta pt-0.5">cited</dt>
+            <dd>Every answer points to a document and a page.</dd>
+            <dt className="type-meta pt-0.5">versioned</dt>
+            <dd>A replaced PDF answers with its new content only.</dd>
+          </dl>
+        </section>
+
+        <section
+          aria-labelledby="auth-heading"
+          className="lg:border-l lg:border-rule lg:pl-12 lg:pt-1"
+        >
           {checking ? (
             <div className="flex items-center gap-2 pt-10 text-sm text-ink-soft">
               <Spinner />
@@ -75,21 +102,22 @@ export function AuthView({ mode }: { mode: Mode }) {
             </div>
           ) : (
             <>
-              <h1 className="font-serif text-4xl tracking-tight">
+              <h2 id="auth-heading" className="type-title text-[1.5rem]">
                 {isSignup ? "Create your account" : "Sign in"}
-              </h1>
-              <p className="mt-3 text-sm leading-relaxed text-ink-soft">
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-ink-soft">
                 {isSignup
-                  ? "A private workspace for your PDFs. Only you can see what you upload or ask."
+                  ? "A private workspace for your PDFs. Nothing you upload is shared."
                   : "Open your document workspace to upload, read, and ask questions."}
               </p>
 
-              <form onSubmit={submit} className="mt-8 space-y-5" noValidate>
+              <form
+                onSubmit={submit}
+                className="mt-7 border-t border-ink pt-6"
+                noValidate
+              >
                 <div>
-                  <label
-                    htmlFor="email"
-                    className="block text-sm font-medium text-ink"
-                  >
+                  <label htmlFor="email" className="type-meta block !text-xs">
                     Email
                   </label>
                   <input
@@ -108,11 +136,8 @@ export function AuthView({ mode }: { mode: Mode }) {
                   />
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="password"
-                    className="block text-sm font-medium text-ink"
-                  >
+                <div className="mt-5">
+                  <label htmlFor="password" className="type-meta block !text-xs">
                     Password
                   </label>
                   <input
@@ -130,7 +155,7 @@ export function AuthView({ mode }: { mode: Mode }) {
                     placeholder={isSignup ? "At least 8 characters" : "Your password"}
                   />
                   {isSignup && (
-                    <p id="password-hint" className="mt-1.5 text-xs text-ink-faint">
+                    <p id="password-hint" className="type-meta mt-1.5">
                       At least 8 characters.
                     </p>
                   )}
@@ -139,7 +164,7 @@ export function AuthView({ mode }: { mode: Mode }) {
                 {error && (
                   <p
                     role="alert"
-                    className="border-l-2 border-danger bg-danger/5 px-3 py-2 text-sm text-danger"
+                    className="mt-5 border border-danger/40 bg-accent-tint px-3 py-2 text-sm text-danger"
                   >
                     {error}
                   </p>
@@ -147,7 +172,7 @@ export function AuthView({ mode }: { mode: Mode }) {
 
                 <button
                   type="submit"
-                  className="btn btn-primary w-full"
+                  className="btn btn-primary mt-7 w-full"
                   disabled={submitting}
                 >
                   {submitting && <Spinner />}
@@ -165,14 +190,14 @@ export function AuthView({ mode }: { mode: Mode }) {
                 {isSignup ? "Already have an account?" : "New to ViralLens?"}{" "}
                 <Link
                   href={isSignup ? "/login" : "/signup"}
-                  className="text-ink underline decoration-rule decoration-1 underline-offset-4 hover:decoration-accent"
+                  className="text-ink underline decoration-rule-strong decoration-1 underline-offset-4 hover:decoration-accent"
                 >
                   {isSignup ? "Sign in" : "Create an account"}
                 </Link>
               </p>
             </>
           )}
-        </div>
+        </section>
       </main>
     </div>
   );

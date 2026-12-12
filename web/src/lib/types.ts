@@ -25,18 +25,31 @@ export type Citation = {
   quote: string;
 };
 
+export type PendingDocument = { id: string; name: string };
+
 export type ChatRequest = {
   question: string;
   documentId?: string | null;
   conversationId?: string | null;
 };
 
-export type ChatResponse = {
+export type ChatAnswered = {
+  status: "answered";
   conversationId: string;
   answer: string;
   citations: Citation[];
   refused: boolean;
+  excludedDocuments?: PendingDocument[];
 };
+
+export type ChatIndexing = {
+  status: "indexing";
+  pendingDocuments: PendingDocument[];
+  retryAfterMs: number;
+  failed?: boolean;
+};
+
+export type ChatResponse = ChatAnswered | ChatIndexing;
 
 export type ConversationSummary = {
   id: string;

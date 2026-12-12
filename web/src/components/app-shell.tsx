@@ -20,13 +20,17 @@ function NavLink({
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
-      className={`border-b-2 px-1 py-5 text-sm transition-colors ${
-        active
-          ? "border-accent text-ink"
-          : "border-transparent text-ink-soft hover:text-ink"
+      className={`relative flex h-full items-center font-serif text-[15px] transition-colors ${
+        active ? "text-ink" : "text-ink-soft hover:text-ink"
       }`}
     >
       {children}
+      {active && (
+        <span
+          aria-hidden="true"
+          className="absolute inset-x-0 -bottom-px h-px bg-accent"
+        />
+      )}
     </Link>
   );
 }
@@ -74,8 +78,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   if (error) {
     return (
       <main className="flex flex-1 items-center justify-center px-6 py-24">
-        <div className="max-w-sm text-center">
-          <p className="font-serif text-2xl">Could not open your workspace</p>
+        <div className="max-w-sm">
+          <p className="type-title">Could not open your workspace</p>
           <p role="alert" className="mt-2 text-sm text-ink-soft">
             {error}
           </p>
@@ -93,7 +97,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   if (!user) {
     return (
-      <main className="flex flex-1 flex-col items-center justify-center gap-4 px-6 py-24">
+      <main className="flex flex-1 flex-col items-start justify-center gap-4 px-6 py-24 sm:items-center">
         <p className="font-serif text-2xl tracking-tight">ViralLens</p>
         <p className="flex items-center gap-2 text-sm text-ink-soft">
           <Spinner />
@@ -115,14 +119,21 @@ export function AppShell({ children }: { children: ReactNode }) {
         Skip to content
       </a>
       <header className="sticky top-0 z-30 border-b border-rule bg-paper/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-5 px-5 sm:px-8">
+        <div className="mx-auto flex h-14 max-w-6xl items-stretch gap-6 px-4 sm:px-8">
           <Link
             href="/"
-            className="font-serif text-[1.35rem] leading-none tracking-tight"
+            className="flex items-center gap-2 font-serif text-[1.2rem] leading-none tracking-tight"
           >
             ViralLens
+            <span
+              aria-hidden="true"
+              className="mt-0.5 h-1.5 w-1.5 bg-accent"
+            />
           </Link>
-          <nav aria-label="Workspace" className="flex items-center gap-4">
+          <nav
+            aria-label="Workspace"
+            className="flex items-stretch gap-5 text-[15px]"
+          >
             <NavLink href="/" active={pathname === "/"}>
               Library
             </NavLink>
@@ -130,9 +141,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               Chat
             </NavLink>
           </nav>
-          <div className="ml-auto flex min-w-0 items-center gap-2">
+          <div className="ml-auto flex min-w-0 items-center gap-3">
             <span
-              className="hidden max-w-[14rem] truncate font-mono text-xs text-ink-soft sm:block"
+              className="type-meta hidden max-w-[16rem] truncate !text-xs sm:block"
               title={user.email}
             >
               {user.email}
@@ -150,7 +161,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {signOutError && (
           <p
             role="alert"
-            className="border-t border-danger/30 bg-danger/5 px-5 py-2 text-sm text-danger sm:px-8"
+            className="border-t border-danger/30 bg-accent-tint px-4 py-2 text-sm text-danger sm:px-8"
           >
             {signOutError}
           </p>
@@ -160,8 +171,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         {children}
       </main>
       <footer className="border-t border-rule">
-        <div className="mx-auto max-w-6xl px-5 py-4 font-mono text-[11px] text-ink-faint sm:px-8">
-          Private workspace. Documents are visible only to you.
+        <div className="mx-auto flex max-w-6xl flex-wrap items-baseline justify-between gap-2 px-4 py-3 sm:px-8">
+          <span className="type-meta">
+            Private workspace. Documents are visible only to you.
+          </span>
+          <span className="type-meta">Answers cite the page they came from.</span>
         </div>
       </footer>
     </div>
