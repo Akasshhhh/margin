@@ -40,7 +40,7 @@ The Next app rewrites `/api/*` to Express, so the session cookie stays same-orig
 | Tenant isolation | `user_id` in every document/chunk/conversation/citation query; ownership miss returns 404 |
 | No stale versions | `documents.active_version_id` is the only retrieval gate; replacement nulls it and re-activates only after successful indexing |
 | Visible failure | A failed replacement leaves the document inactive with `status=failed` and a retry path; it never answers from the superseded version |
-| Grounded answers | Similarity threshold (`RAG_SIMILARITY_THRESHOLD`) refuses before the LLM is called; an answer without a valid citation is also refused |
+| Grounded answers | A similarity floor (`RAG_SIMILARITY_FLOOR`) refuses before the model is called; an answer without a resolved citation is refused as well |
 | Prompt injection | Excerpts are delimited and labelled untrusted; the answer path has no tools; citations are validated server-side |
 | Real deletion | Storage paths are queued before the DB cascade, assistant messages derived from the document are removed, files are unlinked with retry, and a second delete is idempotent |
 
