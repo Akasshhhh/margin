@@ -41,6 +41,7 @@ Every box needs evidence (command output, test name, or file/line). Unchecked bo
 - [ ] Storage paths queued before cascade; unlink attempted and retried.
 - [ ] Second delete is idempotent; foreign/unknown ID → 404.
 - [ ] No residual retrievable content after delete.
+- [ ] Assistant messages derived from the deleted document are removed (verified by smoke).
 
 ## Prompt injection
 - [ ] Retrieved text delimited and labelled untrusted in the prompt.
@@ -79,6 +80,8 @@ Every box needs evidence (command output, test name, or file/line). Unchecked bo
 | Item | Reviewer | Status | Notes |
 |---|---|---|---|
 | Requirements baseline | SubQ MAX | done (pre-implementation) | Re-run after T9 |
+| Ingestion section | SubQ MAX section-reviewer | done | P1 race found and fixed; regression test `versioning.test.ts` |
+| Frontend section | SubQ MAX section-reviewer | done | Replace 30→60, delete, 380px, console, secrets; all pass |
 | Security baseline | SubQ MAX | done (pre-implementation) | Re-run after T11 |
 | RAG baseline | SubQ MAX | done (pre-implementation) | Re-run after T7 |
 | Lifecycle baseline | SubQ MAX | done (pre-implementation) | Re-run after T10 |

@@ -22,7 +22,7 @@ T1–T13 complete and verified. Ingestion section review in flight; final accept
 | T8 | P0 | DONE | frontend-agent | UI: signup/login, document list, upload with status, delete | T3,T4 | Journey works in browser; empty/loading/error states visible | web build + lint + browser pass: signup, upload→Ready, delete, replace control |
 | T9 | P0 | DONE | frontend-agent | UI: chat with scope toggle (all documents / this document), answer, citation panel, "not found" state | T7,T8 | Toggle changes scope; citation opens correct document/page/snippet; refusal renders clearly | browser: 499 USD answer, citation drawer page 2; frontend agent verified refusal and toggle |
 | T10 | P0 | DONE | integrator | Version replacement: invalidate active on upload, index independently, activate on success, visible failure + retry | T6,T9 | v2 answer replaces v1; v1-only phrase returns nothing; failure surfaced | smoke: v1 30 days → v2 60 days, no stale 30; failed version path leaves doc inactive |
-| T11 | P0 | DONE | integrator | Deletion + cleanup queue: storage keys captured, cascade delete, unlink retry, idempotent, non-enumerating | T10 | Deleted doc unreachable immediately; second delete 204; cleanup row retried | smoke: 204 delete, repeat delete safe, deleted content not retrievable; cleanup_queue rows written |
+| T11 | P0 | DONE | integrator | Deletion + cleanup queue: storage keys captured, cascade delete, unlink retry, idempotent, non-enumerating | T10 | Deleted doc unreachable immediately; second delete 204; cleanup row retried | smoke: 204 delete, repeat delete safe, deleted content not retrievable; assistant messages derived from the document are removed; cleanup_queue rows written |
 | T12 | P0 | DONE | integrator | Security tests: cross-user isolation, prompt-injection PDF, stale-version, deletion, auth on write routes | T7,T10,T11 | Tests fail if any invariant breaks; canary document does not change behaviour | smoke: injection PDF does not change behaviour or leak; cross-tenant 404 and zero retrieval |
 | T13 | P0 | DONE | integrator | README + AI disclosure + incremental commit history | all P0 | README has run/how/decisions/omissions/risks/AI-setup/mistake; history shows stages | README complete; 3 Conventional Commits; no secrets tracked |
 | T14 | P0 | NOT_STARTED | unassigned | Demo video (2–3 min) + full acceptance pass | T13 | Signup→upload→ask→cite→replace→delete recorded and reproducible | — |
@@ -35,7 +35,7 @@ None. T14 (demo video) is a user action; T15 deferred by choice.
 ## Needs review
 
 - Ingestion (T5/T6): reviewed. 1 P1 found (stale ingestion could reactivate a superseded version) → fixed in `pipeline.ts` via `activateIfLatest`, regression test added, 15/15 tests + smoke pass.
-- Frontend (T8/T9): reviewed; suspected cross-scope conversation reuse fixed by resetting the conversation on scope/document change. Build, lint, typecheck pass; no secrets in bundle. Focused re-check queued.
+- Frontend (T8/T9): reviewed. Cross-scope conversation reuse fixed by resetting on scope/document change. Focused re-check passed: UI version replace (30→60 days, page-1 citation), delete, 380px no overflow, no console errors, no secrets in bundle.
 
 ## Known bugs and limitations
 
@@ -49,7 +49,7 @@ D-001 Postgres+pgvector · D-002 OpenRouter embeddings+chat · D-003 opaque sess
 
 ## Next verification command
 
-`node scripts/smoke.mjs` (passing) and `npm run dev` + browser pass (passing). Next: record the demo video.
+`npm run verify` (15/15) and `node scripts/smoke.mjs` (passing). Next: record the demo video (T14).
 
 ## Files recently changed
 
