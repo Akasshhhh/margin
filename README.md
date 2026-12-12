@@ -42,13 +42,15 @@ The Next app rewrites `/api/*` to Express, so the session cookie stays same-orig
 | Visible failure | A failed replacement leaves the document inactive with `status=failed` and a retry path; it never answers from the superseded version |
 | Grounded answers | A similarity floor (`RAG_SIMILARITY_FLOOR`) refuses before the model is called; an answer without a resolved citation is refused as well |
 | Prompt injection | Excerpts are delimited and labelled untrusted; the answer path has no tools; citations are validated server-side |
-| Real deletion | Storage paths are queued before the DB cascade, assistant messages derived from the document are removed, files are unlinked with retry, and a second delete is idempotent |
+| Real deletion | Queue rows and the DB cascade share one transaction, the worker refuses to unlink a path a live version still references, derived assistant messages are removed, and a second delete is idempotent |
+| No wedged documents | A version left `processing` by a crash is marked failed at startup, and `POST /api/documents/:id/retry` re-runs ingestion |
+| Update in progress is visible | When a scoped document is mid-reindex, chat answers `status: "indexing"` (nothing persisted); the UI shows it and resends the question once the document is ready |
 
 ## Decisions and trade-offs
 
 - **Postgres + pgvector in one container.** Real relational isolation and vector search in one store, reproducible for a reviewer. No ANN index yet: sequential cosine search is fine at this scale and was deliberately deferred.
 - **OpenRouter for both models.** One credential instead of two accounts. Exact model IDs live in env (`EMBEDDING_MODEL`, `CHAT_MODEL`) so either can change independently.
-- **Immediate invalidation on replacement.** A short "no active version" window during indexing is the price of never answering from stale content. A failed update is shown, not hidden.
+- **Immediate invalidation on replacement.** The document stops answering while a new version indexes, which is the price of never answering from stale content. That window is now explicit in the UI (`status: "indexing"`) instead of looking like "no answer found", and a failed update is shown with a retry action rather than silently reverting.
 - **Custom sessions over NextAuth.** Fewer dependencies, server-side revocation, ~30 lines of code.
 - **pdfjs-dist over a hosted parser.** Table values need coordinates. A hosted parser would improve tables but adds cost, latency and another data processor.
 - **No streaming.** The response shape is ready for SSE; the MVP favours a smaller failure surface.

@@ -90,3 +90,18 @@ Only user-approved decisions. Do not add entries without explicit approval.
 **Reason:** The brief's problem is an answer buried across many documents, but single-document focus is useful for demos and narrow questions.
 **Alternatives considered:** per-document only; library-wide only.
 **Consequences:** The retrieval predicate is conditional (`documentId ? AND d.id=$x : ''`), never a separate unscoped query. Citation rows always store `document_id`. UI needs a scope switch and an empty-scope state. Estimated +30 minutes across T7/T9.
+
+## D-012 · Indexing-aware chat (immediate invalidation, made visible)
+
+**Date:** 2026-12-13
+**Decision:** Keep D-005's immediate invalidation, but make the state explicit instead of returning a false "not found". For a scoped document that is mid-reindex, the chat first waits up to `RAG_READY_WAIT_MS` (8s) for small documents; if it is still indexing it returns `{status:"indexing", pendingDocuments, retryAfterMs}` **without persisting anything**, and the client resends the same question once the document is ready. In all-documents scope, ready documents still answer and the pending ones are returned as `excludedDocuments`. A failed version returns `retryAfterMs: 0` with `failed: true`, and the UI offers `POST /api/documents/:id/retry`.
+**Reason:** The previous behaviour reported "I couldn't find this in your documents" for a document that was merely mid-update — false, and indistinguishable from a genuine miss. Waiting briefly makes most demo questions never see a pending state at all.
+**Alternatives considered:** Reviewer B's proposal to keep the previous version answering behind a banner (rejected: it can answer from superseded content, which the brief forbids and which the user explicitly declined); blocking the whole library while one document indexes (rejected as worse UX).
+**Consequences:** Chat has three terminal states instead of two. Nothing is persisted while pending, so a resend cannot duplicate a question. Long indexing (>120s) requires the user to ask again.
+
+## D-013 · One refusal gate
+
+**Date:** 2026-12-13
+**Decision:** Remove `RAG_SIMILARITY_THRESHOLD`; keep `RAG_SIMILARITY_FLOOR` (0.2) as the pre-LLM gate and keep server-side citation validation as the post-LLM gate. `RAG_MAX_PER_DOCUMENT` (4) and `RAG_READY_WAIT_MS` become explicit settings.
+**Reason:** The 0.35 threshold was read but never used while the README claimed it gated answers. A knob that lies is worse than no knob; two thresholds plus a citation check was three overlapping refusal paths.
+**Consequences:** Retrieval-side abstention is a single calibrated floor. Answers without valid evidence still fail closed after the model call.
