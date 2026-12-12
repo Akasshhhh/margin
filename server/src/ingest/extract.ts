@@ -31,9 +31,14 @@ const MIN_TABLE_ROWS = 3;
 const MIN_TABLE_COLUMNS = 2;
 const MIN_TEXT_CHARS = 40;
 
-export async function extractPages(buffer: Buffer): Promise<ExtractResult> {
+export async function extractPages(buffer: Buffer, maxPages?: number): Promise<ExtractResult> {
   const doc = await getDocument({ data: new Uint8Array(buffer), verbosity: 0 }).promise;
   try {
+    // pdfjs knows the page count from the header, so an oversized file is
+    // rejected before a single page is parsed.
+    if (maxPages && doc.numPages > maxPages) {
+      throw new Error(`PDF has ${doc.numPages} pages; the limit is ${maxPages}`);
+    }
     const warnings: string[] = [];
     const pages: PageBlock[] = [];
 
@@ -146,6 +151,15 @@ function buildBlocks(items: Item[], page: number): PageBlock[] {
     }
     return row;
   });
+
+  // A page of bullets or wrapped prose can align into columns by accident
+  // (resumes, policy lists). Require table-shaped content before calling it a table.
+  const bulletRows = rows.filter((row) => row.some((cell) => /^[•·▪◦*-]\s/.test(cell.trim()))).length;
+  const longestCell = Math.max(...rows.flatMap((row) => row.map((cell) => cell.length)));
+  const filled = rows.flatMap((row) => row).filter((cell) => cell.trim().length > 0).length;
+  const emptyRatio = 1 - filled / (rows.length * columns.length);
+  const looksLikeProse = bulletRows / rows.length > 0.15 || longestCell > 300 || emptyRatio > 0.55;
+  if (looksLikeProse) return proseBlocks(lines, page);
 
   return [
     ...proseBlocks(lines.slice(0, first), page),

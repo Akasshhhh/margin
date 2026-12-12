@@ -51,10 +51,7 @@ export async function ingestVersion(versionId: string): Promise<void> {
 
   try {
     const buffer = await readFile(version.storage_path);
-    const { pageCount, warnings, pages } = await extractPages(buffer);
-    if (pageCount > env.maxPdfPages) {
-      throw new Error(`PDF has ${pageCount} pages; the limit is ${env.maxPdfPages}`);
-    }
+    const { pageCount, warnings, pages } = await extractPages(buffer, env.maxPdfPages);
     const chunks = chunkPages(pages);
     if (chunks.length === 0) throw new Error("No extractable text found in PDF");
 
@@ -90,12 +87,17 @@ export async function ingestVersion(versionId: string): Promise<void> {
         );
       }
 
-      await client.query(
+      // Generation guard: if a newer upload superseded this version, or the
+      // version was deleted while we were embedding, do not resurrect it.
+      const marked = await client.query(
         `update document_versions
             set status = 'ready', page_count = $2, extraction_warnings = $3::jsonb, error = null
-          where id = $1`,
+          where id = $1 and status = 'processing'`,
         [versionId, pageCount, JSON.stringify(warnings)],
       );
+      if (!marked.rowCount) {
+        throw new Error("Version was superseded or removed while indexing");
+      }
 
       await activateIfLatest(client, version.document_id, versionId, version.version);
     });
