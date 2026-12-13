@@ -26,6 +26,7 @@ import type {
   DocumentSummary,
   PendingDocument,
 } from "@/lib/types";
+import Link from "next/link";
 import { DocIcon, Spinner } from "./spinner";
 
 type Status = DocumentSummary["status"];
@@ -1090,13 +1091,13 @@ export function Workspace() {
               {(showAllChats ? conversations : conversations.slice(0, 5)).map((conversation) => (
                 <ChatRow
                   key={conversation.id}
+                  id={conversation.id}
                   title={conversation.title}
                   where={conversation.documentName ?? "All documents"}
                   when={relativeTime(conversation.updatedAt)}
                   count={conversation.messageCount}
                   active={conversationId === conversation.id}
                   disabled={loadingConversation}
-                  onClick={() => void loadConversation(conversation.id, { push: true })}
                 />
               ))}
               {conversations.length > 5 && (
@@ -1199,13 +1200,13 @@ export function Workspace() {
               (showAllChats ? conversations : conversations.slice(0, 5)).map((conversation) => (
                 <ChatRow
                   key={conversation.id}
+                  id={conversation.id}
                   title={conversation.title}
                   where={conversation.documentName ?? "All documents"}
                   when={relativeTime(conversation.updatedAt)}
                   count={conversation.messageCount}
                   active={conversationId === conversation.id}
                   disabled={loadingConversation}
-                  onClick={() => void loadConversation(conversation.id, { push: true })}
                 />
               ))
             )}
@@ -1738,32 +1739,32 @@ function RailRow({
 
 /** One saved conversation in the rail. Two lines, both truncated, never wrapping. */
 function ChatRow({
+  id,
   title,
   where,
   when,
   count,
   active,
   disabled,
-  onClick,
 }: {
+  id: string;
   title: string;
   where: string;
   when: string;
   count: number;
   active: boolean;
   disabled: boolean;
-  onClick: () => void;
 }) {
+  // A real <a href>: right-click offers "Open link in new tab", middle-click and
+  // ⌘/Ctrl-click work, and the URL is copyable.
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-current={active ? "true" : undefined}
+    <Link
+      href={`/c/${id}`}
+      aria-current={active ? "page" : undefined}
       title={`${title} · ${where}`}
-      className={`flex w-full flex-col gap-0.5 border-b border-rule/60 px-5 py-2.5 text-left disabled:opacity-60 ${
+      className={`flex w-full flex-col gap-0.5 border-b border-rule/60 px-5 py-2.5 text-left ${
         active ? "bg-sunken/70" : "hover:bg-sunken/40"
-      }`}
+      } ${disabled ? "pointer-events-none opacity-60" : ""}`}
     >
       <span
         className={`truncate font-serif text-[13.5px] leading-snug ${
@@ -1778,7 +1779,7 @@ function ChatRow({
           {count} · {when}
         </span>
       </span>
-    </button>
+    </Link>
   );
 }
 
