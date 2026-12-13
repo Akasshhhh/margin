@@ -10,11 +10,16 @@ import type { Citation, PendingDocument } from "../../../shared/types.js";
 const FILLER =
   /^(ok|okay|hmm+|hm+|yur+|lol|lmao|ha+|yes|yep|yeah|no|nope|thanks|thank you|cool|nice|sure|huh+|ah+|oh+|uh+|um+|wtf|\.+|\?+|!+)$/i;
 
+// A greeting is not a document question. Answering "hello" with four citations
+// attaches evidence to a sentence the documents never supported.
+const GREETING =
+  /^(hi|hey+|hello+|yo|sup|good (morning|afternoon|evening)|how are you|how's it going)[\s!.?]*$/i;
+
 /** "yurr" is not a question; answering it confidently reads as a hallucination. */
 export function isUnclear(message: string): boolean {
   const trimmed = message.trim().replace(/[.!?,;:\s]+$/, "");
   if (!/[a-z0-9]/i.test(trimmed)) return true;
-  return FILLER.test(trimmed);
+  return FILLER.test(trimmed) || GREETING.test(trimmed);
 }
 
 type IndexingResponse = {
@@ -162,8 +167,10 @@ chatRouter.post("/", async (req, res) => {
   }
 
   if (isUnclear(question)) {
-    const clarification =
-      'I didn\'t catch a question there. Ask something about the document — for example, "which companies did he work at?"';
+    const greeting = GREETING.test(question.trim().replace(/[.!?\s]+$/, ""));
+    const clarification = greeting
+      ? 'Hello. Ask a question about the documents you have selected — for example, "what is the notice period?" — and I\'ll answer with the page it came from.'
+      : 'I didn\'t catch a question there. Ask something about the document — for example, "which companies did he work at?"';
     await query("insert into messages(conversation_id, role, content) values ($1, 'user', $2)", [
       conversationId,
       question,
