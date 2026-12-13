@@ -81,15 +81,18 @@ export function rrfFuse(
 
 export async function retrieveChunks(args: {
   userId: string;
-  documentId?: string | null;
+  /** null = the whole library; an array restricts retrieval to those documents. */
+  documentIds?: string[] | null;
   question: string;
 }): Promise<RetrievedChunk[]> {
+  const scoped = Array.isArray(args.documentIds);
+  if (scoped && args.documentIds!.length === 0) return [];
   const [embedding] = await embedTexts([args.question]);
   const base: unknown[] = [args.userId, JSON.stringify(embedding), env.embeddingModel];
   let scope = "";
-  if (args.documentId) {
-    base.push(args.documentId);
-    scope = " and d.id = $4";
+  if (scoped) {
+    base.push(args.documentIds);
+    scope = " and d.id = any($4::uuid[])";
   }
 
   const vector = await query<Row>(
@@ -106,11 +109,11 @@ export async function retrieveChunks(args: {
   );
 
   // Lexical arm: exact tokens, figures, emails, phone numbers.
-  const lexicalParams = [args.userId, args.question];
+  const lexicalParams: unknown[] = [args.userId, args.question];
   let lexicalScope = "";
-  if (args.documentId) {
-    lexicalParams.push(args.documentId);
-    lexicalScope = " and d.id = $3";
+  if (scoped) {
+    lexicalParams.push(args.documentIds);
+    lexicalScope = " and d.id = any($3::uuid[])";
   }
   const lexical = await query<Row>(
     `select c.id, c.document_id, d.name, c.page, c.content
@@ -131,7 +134,7 @@ export async function retrieveChunks(args: {
 
   // Scoped to one document there is nothing to diversify: a per-document cap
   // would silently reduce topK.
-  if (args.documentId) return fused.slice(0, env.topK);
+  if (scoped) return fused.slice(0, env.topK);
   return diversify(fused, env.topK, env.maxPerDocument);
 }
 

@@ -41,6 +41,8 @@ T1–T13 complete and verified. Ingestion section review in flight; final accept
 | T27 | P1 | DONE | integrator | Branding applied across UI, docs, package and container names | T24 | One product name everywhere in the UI | internal database identifiers unchanged |
 | T28 | P0 | DONE | integrator | Deployment shape: PDFs stored in Postgres (`document_files`), storage_path and cleanup_queue removed, one Docker image running API + web, Render blueprint, Neon database | T27 | Production image passes the full smoke suite; local `npm run dev` unchanged | verified: docker build + smoke against the container |
 | T29 | P0 | NOT_STARTED | unassigned | Create the Neon project and Render service, set `DATABASE_URL`, `OPENROUTER_API_KEY`, `WEB_ORIGIN`, then verify the live URL | T28 | Live URL runs the six-step tour | blocked on account sign-in |
+| T30 | P0 | DONE | integrator | Multi-source scope: `conversations.document_ids`, chat accepts `documentIds`, retrieval filters by set, empty set rejected, source change keeps the thread | T29 | Picking one source answers from it; changing mid-thread keeps messages | 62/62 tests, smoke pass |
+| T31 | P0 | DONE | integrator | Source picker UI, remembered selection, one New chat, no full-screen loader on chat switch, louder rail headings | T30 | Rail rows toggle sources; reload restores them | verified in the browser |
 
 ## Blocked
 

@@ -37,16 +37,17 @@ type Readiness =
   | { kind: "ready"; excluded: PendingDocument[] }
   | { kind: "indexing"; pending: PendingDocument[]; failed: boolean };
 
-async function pendingDocuments(userId: string, documentId?: string | null): Promise<PendingDocument[]> {
+async function pendingDocuments(userId: string, sources: string[] | null): Promise<PendingDocument[]> {
   const result = await query<{ id: string; name: string }>(
-    documentId
+    sources
       ? `select d.id, d.name
            from documents d
-          where d.user_id = $1 and d.id = $2
+          where d.user_id = $1 and d.id = any($2::uuid[])
             and not exists (
               select 1 from document_versions v
                where v.id = d.active_version_id and v.status = 'ready'
-            )`
+            )
+          order by d.created_at`
       : `select d.id, d.name
            from documents d
           where d.user_id = $1
@@ -55,29 +56,31 @@ async function pendingDocuments(userId: string, documentId?: string | null): Pro
                where v.id = d.active_version_id and v.status = 'ready'
             )
           order by d.created_at`,
-    documentId ? [userId, documentId] : [userId],
+    sources ? [userId, sources] : [userId],
   );
   return result.rows;
 }
 
-async function latestFailed(userId: string, documentId: string): Promise<boolean> {
-  const result = await query<{ status: string }>(
-    `select v.status
-       from document_versions v
-       join documents d on d.id = v.document_id
-      where v.document_id = $1 and d.user_id = $2
-      order by v.version desc
-      limit 1`,
-    [documentId, userId],
+async function anyFailed(userId: string, sources: string[] | null): Promise<boolean> {
+  const result = await query<{ n: string }>(
+    `select count(*)::text as n
+       from documents d
+      where d.user_id = $1
+        and ($2::uuid[] is null or d.id = any($2::uuid[]))
+        and (
+          select v.status from document_versions v
+           where v.document_id = d.id order by v.version desc limit 1
+        ) = 'failed'`,
+    [userId, sources],
   );
-  return result.rows[0]?.status === "failed";
+  return Number(result.rows[0]?.n ?? 0) > 0;
 }
 
-async function readiness(userId: string, documentId?: string | null): Promise<Readiness> {
-  const pending = await pendingDocuments(userId, documentId);
+async function readiness(userId: string, sources: string[] | null): Promise<Readiness> {
+  const pending = await pendingDocuments(userId, sources);
   if (pending.length === 0) return { kind: "ready", excluded: [] };
-  if (!documentId) {
-    // A scoped-out document must not block the whole library.
+  if (!sources) {
+    // An indexing document must not block a library-wide question.
     const readyCount = await query<{ n: string }>(
       `select count(*)::text as n
          from documents d join document_versions v on v.id = d.active_version_id
@@ -86,15 +89,15 @@ async function readiness(userId: string, documentId?: string | null): Promise<Re
     );
     if (Number(readyCount.rows[0].n) > 0) return { kind: "ready", excluded: pending };
   }
-  return { kind: "indexing", pending, failed: documentId ? await latestFailed(userId, documentId) : false };
+  return { kind: "indexing", pending, failed: await anyFailed(userId, sources) };
 }
 
-async function waitForReady(userId: string, documentId: string, budgetMs: number): Promise<boolean> {
+async function waitForReady(userId: string, sources: string[], budgetMs: number): Promise<boolean> {
   const deadline = Date.now() + budgetMs;
   while (Date.now() < deadline) {
-    const pending = await pendingDocuments(userId, documentId);
+    const pending = await pendingDocuments(userId, sources);
     if (pending.length === 0) return true;
-    if (await latestFailed(userId, documentId)) return false;
+    if (await anyFailed(userId, sources)) return false;
     await new Promise((resolve) => setTimeout(resolve, 300));
   }
   return false;
@@ -113,7 +116,13 @@ chatRouter.post("/", async (req, res) => {
     return;
   }
   const question = sanitizeText(String(req.body?.question ?? "")).trim();
-  const documentId = req.body?.documentId ? String(req.body.documentId) : null;
+  // null = all documents; an array = exactly those sources.
+  const sourcesInput = Array.isArray(req.body?.documentIds)
+    ? (req.body.documentIds as unknown[]).map(String)
+    : req.body?.documentId
+      ? [String(req.body.documentId)]
+      : null;
+  const sources = sourcesInput ? [...new Set(sourcesInput)] : null;
   const conversationIdInput = req.body?.conversationId ? String(req.body.conversationId) : null;
 
   const startedAt = Date.now();
@@ -123,12 +132,16 @@ chatRouter.post("/", async (req, res) => {
     return;
   }
 
-  if (documentId) {
-    const owned = await query("select 1 from documents where id = $1 and user_id = $2", [
-      documentId,
-      user.id,
-    ]);
-    if (!owned.rowCount) {
+  if (sources && sources.length === 0) {
+    res.status(400).json({ error: "Select at least one document" });
+    return;
+  }
+  if (sources) {
+    const owned = await query<{ n: string }>(
+      "select count(*)::text as n from documents where user_id = $1 and id = any($2::uuid[])",
+      [user.id, sources],
+    );
+    if (Number(owned.rows[0]?.n ?? 0) !== sources.length) {
       res.status(404).json({ error: "Document not found" });
       return;
     }
@@ -147,9 +160,9 @@ chatRouter.post("/", async (req, res) => {
 
   // If the scope is mid-reindex, give a small document a moment to finish so
   // most questions never see a pending state at all.
-  let blocked = await readiness(user.id, documentId);
-  if (blocked.kind === "indexing" && documentId && !blocked.failed) {
-    if (await waitForReady(user.id, documentId, env.readyWaitMs)) {
+  let blocked = await readiness(user.id, sources);
+  if (blocked.kind === "indexing" && sources && !blocked.failed) {
+    if (await waitForReady(user.id, sources, env.readyWaitMs)) {
       blocked = { kind: "ready", excluded: [] };
     }
   }
@@ -169,22 +182,29 @@ chatRouter.post("/", async (req, res) => {
   let conversationId: string;
   if (conversationIdInput) {
     conversationId = conversationIdInput;
+    // The filter is part of the conversation: changing it mid-thread updates
+    // what a reload restores, without touching earlier answers.
+    await query(
+      "update conversations set document_ids = $2, document_id = null, scope = $3 where id = $1",
+      [conversationId, sources, sources ? "document" : "all"],
+    );
   } else {
     const created = await query<{ id: string }>(
-      "insert into conversations(user_id, document_id, scope) values ($1, $2, $3) returning id",
-      [user.id, documentId, documentId ? "document" : "all"],
+      "insert into conversations(user_id, document_ids, scope) values ($1, $2, $3) returning id",
+      [user.id, sources, sources ? "document" : "all"],
     );
     conversationId = created.rows[0].id;
   }
 
   if (isUnclear(question)) {
     const greeting = GREETING.test(question.trim().replace(/[.!?\s]+$/, ""));
-    const scopedName = documentId
-      ? await query<{ name: string }>("select name from documents where id = $1 and user_id = $2", [
-          documentId,
-          user.id,
-        ]).then((r) => r.rows[0]?.name)
-      : null;
+    const scopedName =
+      sources && sources.length === 1
+        ? await query<{ name: string }>("select name from documents where id = $1 and user_id = $2", [
+            sources[0],
+            user.id,
+          ]).then((r) => r.rows[0]?.name)
+        : null;
     const documentTotal = await query<{ n: string }>(
       `select count(*)::text as n from documents d
         join document_versions v on v.id = d.active_version_id and v.status = 'ready'
@@ -193,7 +213,9 @@ chatRouter.post("/", async (req, res) => {
     ).then((r) => Number(r.rows[0]?.n ?? 0));
     const target = scopedName
       ? scopedName
-      : documentTotal > 0
+      : sources && sources.length > 1
+        ? `the ${sources.length} documents you have selected`
+        : documentTotal > 0
         ? `the ${documentTotal} ${documentTotal === 1 ? "document" : "documents"} you have selected`
         : "your documents";
     const clarification = greeting
@@ -238,7 +260,7 @@ chatRouter.post("/", async (req, res) => {
 
   let result;
   try {
-    result = await answerQuestion({ userId: user.id, documentId, question, searchQuery });
+    result = await answerQuestion({ userId: user.id, documentIds: sources, question, searchQuery });
   } catch (err) {
     console.error("[chat] answer failed", err);
     res.status(502).json({ error: "The answering model is unavailable right now. Try again." });
@@ -281,7 +303,7 @@ chatRouter.post("/", async (req, res) => {
       chunkCount: result.trace?.chunkCount,
       modelKeys: result.trace?.modelKeys,
       persisted: persisted.length,
-      scoped: Boolean(documentId),
+      scoped: Boolean(sources),
       searchQuery: searchQuery !== question ? searchQuery : undefined,
       ms: Date.now() - startedAt,
       conversationId,
@@ -306,19 +328,19 @@ conversationsRouter.get("/", async (req, res) => {
   const user = userOf(req);
   const rows = await query<{
     id: string;
-    document_id: string | null;
+    document_ids: string[] | null;
     scope: string;
     created_at: Date;
     updated_at: Date;
     title: string | null;
     message_count: string;
-    document_name: string | null;
+    document_names: string[] | null;
   }>(
-    `select c.id, c.document_id, c.scope, c.created_at,
+    `select c.id, c.document_ids, c.scope, c.created_at,
             coalesce(last.created_at, c.created_at) as updated_at,
             first_q.content as title,
             coalesce(msg.cnt, 0)::text as message_count,
-            d.name as document_name
+            names.names as document_names
        from conversations c
        left join lateral (
          select content from messages m
@@ -334,7 +356,11 @@ conversationsRouter.get("/", async (req, res) => {
          select count(*) as cnt from messages m
           where m.conversation_id = c.id and m.role = 'user'
        ) msg on true
-       left join documents d on d.id = c.document_id
+       left join lateral (
+         select array_agg(d.name order by d.created_at) as names
+           from documents d
+          where c.document_ids is not null and d.id = any(c.document_ids)
+       ) names on true
       where c.user_id = $1
       order by coalesce(last.created_at, c.created_at) desc
       limit 40`,
@@ -344,9 +370,9 @@ conversationsRouter.get("/", async (req, res) => {
     conversations: rows.rows.map((row) => ({
       id: row.id,
       title: (row.title ?? "Untitled chat").slice(0, 120),
-      documentId: row.document_id,
-      documentName: row.document_name,
-      scope: row.scope === "document" ? "document" : "all",
+      documentIds: row.document_ids,
+      documentNames: row.document_names ?? [],
+      scope: row.document_ids ? "document" : "all",
       createdAt: row.created_at.toISOString(),
       updatedAt: row.updated_at.toISOString(),
       messageCount: Number(row.message_count),
@@ -383,15 +409,28 @@ conversationsRouter.get("/:id", async (req, res) => {
       where m.conversation_id = $1`,
     [req.params.id],
   );
-  const meta = await query<{ document_id: string | null; scope: string; created_at: Date }>(
-    "select document_id, scope, created_at from conversations where id = $1",
+  const meta = await query<{
+    document_ids: string[] | null;
+    created_at: Date;
+  }>(
+    "select document_ids, created_at from conversations where id = $1",
     [req.params.id],
   );
+  const ids = meta.rows[0]?.document_ids ?? null;
+  const names = ids
+    ? (
+        await query<{ name: string }>(
+          "select name from documents where user_id = $1 and id = any($2::uuid[]) order by created_at",
+          [user.id, ids],
+        )
+      ).rows.map((r) => r.name)
+    : [];
   res.json({
     conversation: {
       id: req.params.id,
-      documentId: meta.rows[0]?.document_id ?? null,
-      scope: meta.rows[0]?.scope === "document" ? "document" : "all",
+      documentIds: ids,
+      documentNames: names,
+      scope: ids ? "document" : "all",
       createdAt: (meta.rows[0]?.created_at ?? new Date()).toISOString(),
     },
     messages: messages.rows.map((m) => ({

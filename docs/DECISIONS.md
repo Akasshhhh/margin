@@ -168,3 +168,11 @@ Only user-approved decisions. Do not add entries without explicit approval.
 **Reason:** The free deployment target has no persistent disk. A file-on-disk design would lose every upload on restart while the database rows survived, leaving documents that could not be downloaded or re-indexed. A database write cannot half-succeed against its own row.
 **Alternatives considered:** object storage (S3/R2) — correct at scale but adds a provider and credentials for a demo; a paid persistent disk — the only option that keeps the original design, but not free.
 **Consequences:** Neon's 0.5 GB free tier bounds the library (roughly 100 four-megabyte PDFs). Moving to object storage later is a change inside `storage.ts`; the rest of the pipeline already reads bytes through that module.
+
+## D-022 · A conversation is scoped to a set of documents
+
+**Date:** 2026-12-14
+**Decision:** `conversations.document_ids uuid[]` replaces the single `document_id`: NULL means the whole library, an array names the sources. `POST /api/chat` accepts `documentIds` and updates the conversation when it is provided. Retrieval filters with `d.id = any($n)`. The filter can be changed mid-conversation without starting a new thread; earlier answers keep the citations they were written with. If any selected source is reindexing, the question waits up to `RAG_READY_WAIT_MS` and then answers `status: "indexing"` — it never answers from a partial set.
+**Reason:** Users need to ask one source at a time without leaving the conversation, and the previous model could only scope a whole conversation to one document.
+**Alternatives considered:** per-question source sets stored on each message (more precise history, roughly twice the UI and schema); keeping single-document conversations (the current limitation).
+**Consequences:** An empty array is rejected (400) rather than silently answering from everything. The last selection is remembered client-side for the next new chat.

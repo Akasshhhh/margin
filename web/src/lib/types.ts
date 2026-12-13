@@ -29,7 +29,8 @@ export type PendingDocument = { id: string; name: string };
 
 export type ChatRequest = {
   question: string;
-  documentId?: string | null;
+  /** null/omitted = the whole library; an array restricts the question to those documents. */
+  documentIds?: string[] | null;
   conversationId?: string | null;
 };
 
@@ -56,8 +57,8 @@ export type ChatResponse = ChatAnswered | ChatIndexing;
 export type ConversationSummary = {
   id: string;
   title: string;
-  documentId: string | null;
-  documentName: string | null;
+  documentIds: string[] | null;
+  documentNames: string[];
   scope: "all" | "document";
   createdAt: string;
   updatedAt: string;
@@ -66,7 +67,8 @@ export type ConversationSummary = {
 
 export type ConversationDetail = {
   id: string;
-  documentId: string | null;
+  documentIds: string[] | null;
+  documentNames: string[];
   scope: "all" | "document";
   createdAt: string;
 };

@@ -177,13 +177,13 @@ export function resolveCitations(chunks: RetrievedChunk[], output: ModelOutput):
 
 export async function answerQuestion(args: {
   userId: string;
-  documentId?: string | null;
+  documentIds?: string[] | null;
   question: string;
   searchQuery?: string;
 }): Promise<AnswerResult> {
   const chunks = await retrieveChunks({
     userId: args.userId,
-    documentId: args.documentId,
+    documentIds: args.documentIds,
     question: args.searchQuery ?? args.question,
   });
 

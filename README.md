@@ -30,6 +30,7 @@ Margin answers only from the documents you uploaded, refuses when the evidence i
 - **Versioned documents** — a replacement never answers from the superseded content, and a failed update is visible and retryable.
 - **Deletion that deletes** — database rows, derived messages, embeddings and files, with a durable cleanup queue.
 - **Addressable conversations** — every chat has a URL; refresh, back/forward and sharing work.
+- **Source control per conversation** — ask across the whole library or check any subset of documents; changing the selection keeps the thread, and a question never runs against a partial set while a source reindexes.
 - **A three-column workspace** — chats, conversation, and documents plus evidence, built to be used all day rather than demoed once.
 
 ## Try it
