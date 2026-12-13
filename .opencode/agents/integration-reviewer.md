@@ -30,10 +30,10 @@ Audit for:
 
 Method: read routes, API clients, pages, scripts and README. Check that documented commands and env vars match the code. Do not run commands.
 
-If the repository has little or no implementation yet, state that, then give the acceptance-test script a grader would run and the integration risks most likely to break that demo.
+If the repository has little or no implementation yet, state that, then give the acceptance-test script a reviewer would run and the integration risks most likely to break that demo.
 
 Output (concise, max ~400 words):
 - Verdict: one line.
 - Findings by severity. Each: [P0-P3] title — evidence (path) — user-visible failure — recommended fix.
-- Grader walkthrough: numbered steps, max 8.
+- Acceptance walkthrough: numbered steps, max 8.
 - No preamble.
