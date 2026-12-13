@@ -255,7 +255,7 @@ documentsRouter.delete("/:id", async (req, res) => {
     return;
   }
   const versions = await query<{ id: string; storage_path: string }>(
-    "select id, storage_path from document_versions where document_id = $1",
+    "select id, storage_path from document_versions where document_id = $1 and storage_path is not null",
     [req.params.id],
   );
 

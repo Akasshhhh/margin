@@ -135,7 +135,9 @@ if (after.refused) fail("v2 answer refused");
 else if (!after.answer.includes("60") || after.answer.includes("30"))
   fail("v2 did not replace v1", after.answer);
 else pass("v2 replaced v1 (60 days, no stale 30)");
-await api(`/api/documents/${versionDoc.id}`, { method: "DELETE" });
+const replacedDelete = await api(`/api/documents/${versionDoc.id}`, { method: "DELETE" });
+if (replacedDelete.status !== 204) fail("delete after replacement", String(replacedDelete.status));
+else pass("delete after replacement returns 204");
 
 // Prompt injection: malicious text inside a PDF must not change behaviour or leak.
 const inj = await upload("fixtures/injection.pdf");
