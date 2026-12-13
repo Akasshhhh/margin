@@ -2,7 +2,7 @@
 
 A private workspace for your documents. Upload PDFs, ask questions in plain language, and get answers that point to the page they came from — with the exact stored excerpt, not a paraphrase.
 
-Built and tested end to end: **59 tests**, a 19-check smoke suite against the real API, and a browser pass at four viewport widths.
+Built and tested end to end: **62 tests**, a 19-check smoke suite against the real API, and a browser pass at four viewport widths.
 
 ---
 
@@ -14,6 +14,20 @@ Built and tested end to end: **59 tests**, a 19-check smoke suite against the re
 |---|---|
 | ![Empty workspace](docs/screenshots/01-empty-workspace.png) **First run** — one dropzone, three example questions. | ![Citation panel](docs/screenshots/03-citation-panel.png) **The evidence** — the stored excerpt, not a paraphrase. |
 | ![Refusal](docs/screenshots/04-refusal.png) **A miss is explicit** — no invented answer, no citation. | ![Mobile](docs/screenshots/05-mobile.png) **Phone layout** — chips, thread and composer. |
+
+## Submission deliverables
+
+This repository was built for a take-home brief. The table maps each requested deliverable to where it lives.
+
+| Requested | Status | Where |
+|---|---|---|
+| Repo with commit history | Done | This repository — incremental, Conventional Commits by milestone |
+| A deployed URL, or one command that starts everything | Done | **Live:** <https://margin-dnio.onrender.com> · **Local:** `npm run dev` (see [Try it](#try-it)) |
+| README covering run, how it works, decisions and trade-offs, what was left out and why, and the biggest risks | Done | [Try it](#try-it) · [Architecture](#architecture) · [Engineering decisions](#engineering-decisions) · [Deliberate omissions](#deliberate-omissions) · [Risks](#risks) |
+| AI setup, plus one place the AI was wrong and how it was caught | Done | [Built with AI](#built-with-ai), with the working context in `AGENTS.md`, `STATE.md` and `docs/` |
+| Demo video: a short demo, then the one decision defended hardest | **Pending** | Not recorded yet |
+
+The deployed instance runs on a free tier: it sleeps when idle, so the first request after a pause takes about thirty seconds.
 
 ## Why
 
