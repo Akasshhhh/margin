@@ -18,8 +18,8 @@ const mono = IBM_Plex_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "ViralLens",
-    template: "%s — ViralLens",
+    default: "Margin",
+    template: "%s — Margin",
   },
   description:
     "A private document workspace: upload PDFs and ask questions with page-level citations.",

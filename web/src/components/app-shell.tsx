@@ -68,7 +68,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   if (!user) {
     return (
       <main className="flex flex-1 flex-col items-start justify-center gap-4 px-6 py-24 sm:items-center">
-        <p className="font-serif text-2xl tracking-tight">ViralLens</p>
+        <p className="font-serif text-2xl tracking-tight">Margin</p>
         <p className="flex items-center gap-2 text-sm text-ink-soft">
           <Spinner />
           Opening your workspace
@@ -94,7 +94,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             href="/"
             className="flex min-h-10 items-center gap-2 font-serif text-[1.2rem] leading-none tracking-tight"
           >
-            ViralLens
+            Margin
             <span aria-hidden="true" className="mt-0.5 h-1.5 w-1.5 rounded-full bg-accent" />
           </Link>
           <div className="ml-auto flex min-w-0 items-center gap-3">

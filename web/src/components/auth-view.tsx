@@ -63,7 +63,7 @@ export function AuthView({ mode }: { mode: Mode }) {
             href="/"
             className="flex items-center gap-2 font-serif text-[1.2rem] leading-none tracking-tight"
           >
-            ViralLens
+            Margin
             <span aria-hidden="true" className="mt-0.5 h-1.5 w-1.5 bg-accent" />
           </Link>
         </div>
@@ -187,7 +187,7 @@ export function AuthView({ mode }: { mode: Mode }) {
               </form>
 
               <p className="mt-6 text-sm text-ink-soft">
-                {isSignup ? "Already have an account?" : "New to ViralLens?"}{" "}
+                {isSignup ? "Already have an account?" : "New to Margin?"}{" "}
                 <Link
                   href={isSignup ? "/login" : "/signup"}
                   className="text-ink underline decoration-rule-strong decoration-1 underline-offset-4 hover:decoration-accent"
