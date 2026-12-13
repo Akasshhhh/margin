@@ -35,6 +35,10 @@ T1–T13 complete and verified. Ingestion section review in flight; final accept
 | T21 | P0 | DONE | integrator | Hybrid retrieval (vector + FTS, RRF), floor 0.1 with lexical waiver, answer-matched quotes, larger pool | T19 | Contact/email/CGPA questions answer with the matching sentence; unanswerable still refused | `5e3e6e0`; 38/38 tests, smoke 19/19 |
 | T22 | P0 | DONE | integrator | Superseded versions retired on activation, section-aware prose chunking (measured), clarification gate, ingest stage timings | T20 | Old chunks/files removed; top-1 retrieval 13/15 → 14/15; "yurr" clarifies | `a38a4c0`; D-015/016/017 |
 | T23 | P0 | DONE | frontend-agent | Single-pane workspace: one route, document rail, upload→auto-chat, upload from chat, wider reading column | T18 | No tabs; upload auto-selects and focuses the composer when ready; dropzone on first run | `5404fec`; verified at 390/360/834/1112/1440; 634px column; detector 0 |
+| T24 | P0 | DONE | integrator | Three-column layout: chats / conversation / documents+evidence; composer fills the column | T23 | No unused right margin; alignment measured | `eae94e0`; 316→1080 at 1440; overlay at 1112 |
+| T25 | P0 | DONE | integrator | Addressable conversation URLs (`/c/<id>`), refresh/back/forward/share | T24 | Direct visit restores thread and scope | `b4512cf`; verified direct, reload, Back |
+| T26 | P0 | DONE | integrator | Rate limits: 20 auth/min per IP, 30 chat/min, 20 uploads/min per user | T25 | 429 with Retry-After | `b4512cf`; live 429 after 22 attempts |
+| T27 | P1 | DONE | integrator | Product renamed to Margin across UI, docs, package and container | T24 | No user-visible "ViralLens" | `f827620`; DB identifiers intentionally unchanged |
 
 ## Blocked
 
@@ -68,6 +72,10 @@ User conversation `351cc925-…`: 8 of 10 turns refused. Root cause measured: ev
 - 8 parallel chats + 2 uploads: all 200/201, 3.2s, no cross-document leakage.
 - Cleanup retry: forced failure recorded attempts=1, done_at NULL, error stored.
 - Fresh-copy `npm ci` + server typecheck + web build pass.
+
+## Final audit (2026-12-13)
+
+Independent review scored the submission **8.2/10**: citations, versioning and deletion 9/10 each; submission completeness 5/10 because the demo video is missing. Findings fixed since: rate limits (T26), deep links (T25). Still open: demo video (P0), deployed URL, RLS, and merged-cell table handling.
 
 ## Three-column layout (2026-12-13)
 
