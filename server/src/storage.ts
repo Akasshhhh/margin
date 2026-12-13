@@ -1,25 +1,28 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import path from "node:path";
-import { randomUUID } from "node:crypto";
-import { env } from "./env.js";
+import { query } from "./db.js";
 
-export async function ensureUploadDir(): Promise<void> {
-  await mkdir(env.uploadDir, { recursive: true });
+export async function saveFile(versionId: string, buffer: Buffer, mime = "application/pdf"): Promise<void> {
+  await query("insert into document_files(version_id, bytes, mime) values ($1, $2, $3)", [
+    versionId,
+    buffer,
+    mime,
+  ]);
 }
 
-export async function saveUpload(buffer: Buffer): Promise<string> {
-  await ensureUploadDir();
-  const filePath = path.join(env.uploadDir, `${randomUUID()}.pdf`);
-  await writeFile(filePath, buffer, { mode: 0o600 });
-  return filePath;
+export async function readFile(versionId: string): Promise<Buffer> {
+  const result = await query<{ bytes: Buffer }>(
+    "select bytes from document_files where version_id = $1",
+    [versionId],
+  );
+  const row = result.rows[0];
+  if (!row) throw new Error(`No stored file for version ${versionId}`);
+  return row.bytes;
 }
 
-export function isManagedPath(filePath: string): boolean {
-  const root = path.resolve(env.uploadDir) + path.sep;
-  return path.resolve(filePath).startsWith(root);
+export async function deleteFile(versionId: string): Promise<void> {
+  await query("delete from document_files where version_id = $1", [versionId]);
 }
 
-export async function removeUpload(filePath: string): Promise<void> {
-  if (!isManagedPath(filePath)) throw new Error(`refusing to delete outside upload dir: ${filePath}`);
-  await rm(filePath, { force: true });
+export async function hasFile(versionId: string): Promise<boolean> {
+  const result = await query("select 1 from document_files where version_id = $1", [versionId]);
+  return (result.rowCount ?? 0) > 0;
 }

@@ -1,7 +1,7 @@
-import { readFile } from "node:fs/promises";
 import { embedTexts } from "../ai.js";
 import { query, withTransaction } from "../db.js";
 import { env } from "../env.js";
+import { readFile } from "../storage.js";
 import { sanitizeText } from "../text.js";
 import { friendlyIngestError } from "../errors.js";
 import { chunkPages } from "./chunk.js";
@@ -12,13 +12,12 @@ export type { ChunkInput } from "./chunk.js";
 export { chunkPages } from "./chunk.js";
 export { extractPages } from "./extract.js";
 
-type Superseded = { id: string; storage_path: string };
+type Superseded = { id: string };
 
 /**
  * Once a version is active, older versions keep their metadata (audit) but
- * lose their chunks and file. The queue row and the cleared storage_path are
- * written in the same transaction, so the cleanup worker can delete the file
- * without ever racing a live reference.
+ * lose their chunks and stored file, in the same transaction that activates
+ * the new version.
  */
 export async function retireSuperseded(
   client: {
@@ -28,24 +27,24 @@ export async function retireSuperseded(
   keepVersionNumber: number,
 ): Promise<number> {
   const older = (await client.query(
-    `select id, storage_path
-       from document_versions
-      where document_id = $1 and version < $2 and storage_path is not null`,
+    `select id from document_versions
+      where document_id = $1 and version < $2`,
     [documentId, keepVersionNumber],
   )) as { rows?: Superseded[] };
   const rows = older.rows ?? [];
   if (rows.length === 0) return 0;
 
-  for (const row of rows) {
-    await client.query("insert into cleanup_queue(storage_path) values ($1)", [row.storage_path]);
-  }
+  await client.query(
+    "delete from document_files where version_id in (select id from document_versions where document_id = $1 and version < $2)",
+    [documentId, keepVersionNumber],
+  );
   await client.query("delete from chunks where document_id = $1 and version_id in (select id from document_versions where document_id = $1 and version < $2)", [
     documentId,
     keepVersionNumber,
   ]);
   await client.query(
     `update document_versions
-        set status = 'superseded', storage_path = null, error = null
+        set status = 'superseded', error = null
       where document_id = $1 and version < $2`,
     [documentId, keepVersionNumber],
   );
@@ -74,7 +73,6 @@ export async function activateIfLatest(
 type VersionRow = {
   id: string;
   document_id: string;
-  storage_path: string;
   version: number;
   status: string;
   user_id: string;
@@ -82,7 +80,7 @@ type VersionRow = {
 
 export async function ingestVersion(versionId: string): Promise<void> {
   const result = await query<VersionRow>(
-    `select dv.id, dv.document_id, dv.storage_path, dv.version, dv.status, d.user_id
+    `select dv.id, dv.document_id, dv.version, dv.status, d.user_id
        from document_versions dv
        join documents d on d.id = dv.document_id
       where dv.id = $1`,
@@ -96,7 +94,7 @@ export async function ingestVersion(versionId: string): Promise<void> {
   let stage = "load";
 
   try {
-    const buffer = await readFile(version.storage_path);
+    const buffer = await readFile(versionId);
     stage = "extract";
     const extractStart = Date.now();
     const { pageCount, warnings, pages } = await extractPages(buffer, env.maxPdfPages);

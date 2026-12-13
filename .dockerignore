@@ -1,0 +1,11 @@
+node_modules
+**/node_modules
+.next
+**/.next
+.git
+server/uploads
+server/.env
+web/.env*.local
+reviews
+*.log
+.DS_Store

@@ -39,6 +39,8 @@ T1–T13 complete and verified. Ingestion section review in flight; final accept
 | T25 | P0 | DONE | integrator | Addressable conversation URLs (`/c/<id>`), refresh/back/forward/share | T24 | Direct visit restores thread and scope | verified direct, reload, Back |
 | T26 | P0 | DONE | integrator | Rate limits: 20 auth/min per IP, 30 chat/min, 20 uploads/min per user | T25 | 429 with Retry-After | live 429 after 22 attempts |
 | T27 | P1 | DONE | integrator | Branding applied across UI, docs, package and container names | T24 | One product name everywhere in the UI | internal database identifiers unchanged |
+| T28 | P0 | DONE | integrator | Deployment shape: PDFs stored in Postgres (`document_files`), storage_path and cleanup_queue removed, one Docker image running API + web, Render blueprint, Neon database | T27 | Production image passes the full smoke suite; local `npm run dev` unchanged | verified: docker build + smoke against the container |
+| T29 | P0 | NOT_STARTED | unassigned | Create the Neon project and Render service, set `DATABASE_URL`, `OPENROUTER_API_KEY`, `WEB_ORIGIN`, then verify the live URL | T28 | Live URL runs the six-step tour | blocked on account sign-in |
 
 ## Blocked
 
@@ -72,6 +74,10 @@ User conversation `351cc925-…`: 8 of 10 turns refused. Root cause measured: ev
 - 8 parallel chats + 2 uploads: all 200/201, 3.2s, no cross-document leakage.
 - Cleanup retry: forced failure recorded attempts=1, done_at NULL, error stored.
 - Fresh-copy `npm ci` + server typecheck + web build pass.
+
+## Deployment (2026-12-13)
+
+Single container (Next + Express) on Render free, Neon free Postgres. PDFs moved from disk into `document_files` because the free host has no persistent disk; `storage_path` and `cleanup_queue` were removed. The production image was built, run against Postgres, and passed the full smoke suite. Local development is unchanged: `npm run dev` still starts Docker Postgres, migrations, API and web.
 
 ## Final review (2026-12-13)
 

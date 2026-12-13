@@ -9,7 +9,7 @@ Browser
   └─ Next.js App Router + Tailwind (web/, :3000)
        └─ rewrite /api/* → Express (server/, :4000)
             ├─ Postgres 16 + pgvector (docker compose, volume pgdata)
-            ├─ server/uploads/ (private, generated keys)
+            ├─ document_files (PDF bytes, keyed by version)
             └─ OpenRouter
                  ├─ /api/v1/embeddings  openai/text-embedding-3-small (1536)
                  └─ /api/v1/chat/completions  openai/gpt-4.1-mini
@@ -55,10 +55,10 @@ conversations(id uuid pk, user_id fk, document_id fk null, created_at)
 messages(id uuid pk, conversation_id fk cascade, role text, content text, created_at)
 citations(id uuid pk, message_id fk cascade, chunk_id fk, page int,
           document_id uuid, version_id uuid, quote text)
-cleanup_queue(id uuid pk, storage_path text, attempts int, last_error text, created_at)
+document_files(version_id uuid pk, bytes bytea, mime text, created_at)
 ```
 
-Indexes (migration 002): `chunks(version_id|document_id|user_id|embedding_model)`, `documents(user_id)`, `sessions(token_hash)`, `citations(document_id|message_id)`, `messages(conversation_id)`, partial index on pending `cleanup_queue`. ANN index deferred.
+Indexes (migration 002): `chunks(version_id|document_id|user_id|embedding_model)`, `documents(user_id)`, `sessions(token_hash)`, `citations(document_id|message_id)`, `messages(conversation_id)`. ANN index deferred.
 
 `chunks.embedding_model` records which model produced each vector; retrieval filters on it, so changing `EMBEDDING_MODEL` cannot silently mix incompatible vectors.
 
@@ -113,7 +113,7 @@ Upload v2 in one transaction: insert version `processing`, set `documents.active
 ## Deletion
 
 1. Ownership check. Capture every `document_versions.storage_path` for the document.
-2. One transaction: insert `cleanup_queue` rows **and** delete derived assistant messages, citations, conversations, chunks, versions and the document. A rollback therefore removes the queue rows too.
+2. One transaction: delete derived assistant messages, citations, conversations, chunks, versions and the document. Stored PDFs cascade with their versions, so a rollback leaves nothing behind.
 3. The cleanup worker skips any path still referenced by `document_versions`, so an aborted delete can never unlink a live file.
 4. Attempt unlink; on failure increment attempts/record error, retry on next cleanup run. Missing file = success.
 5. Idempotent: second DELETE → 204. Unknown/foreign document → 404.

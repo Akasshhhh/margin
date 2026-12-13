@@ -49,8 +49,8 @@ async function seedAccountWithVersion(status: string) {
     user.id,
   ]);
   await query(
-    `insert into document_versions(id, document_id, version, status, storage_path, original_filename)
-     values ($1, $2, 1, $3, '/tmp/none.pdf', 'policy.pdf')`,
+    `insert into document_versions(id, document_id, version, status, original_filename)
+     values ($1, $2, 1, $3, 'policy.pdf')`,
     [versionId, docId, status],
   );
   return { userId: user.id, docId };

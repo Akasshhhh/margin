@@ -49,7 +49,7 @@ Only user-approved decisions. Do not add entries without explicit approval.
 **Decision:** Revoke retrieval immediately. Delete document records, versions, extracted text, chunks, embeddings and associated citations, and account for persisted assistant messages/cached content derived from deleted documents. Capture storage keys and insert durable `cleanup_queue` entries **before** cascading DB deletes. Attempt physical file deletion; retry failures. Idempotent: repeated deletion never reveals whether another user's document exists.
 **Reason:** "When I delete something, I expect it to be gone" and non-enumerating privacy.
 **Alternatives considered:** Soft delete + purge worker.
-**Consequences:** Cleanup may lag file removal; queue rows make the lag visible and retryable. A repeated delete returns 404, the same as an unknown document, so it cannot be used to probe for another user's documents.
+**Consequences:** A repeated delete returns 404, the same as an unknown document, so it cannot be used to probe for another user's documents. *Amended by D-021: files now live in Postgres, so the cleanup queue and the unlink retry are gone; deletion is one transaction.*
 
 ## D-007 · Defer streaming
 
@@ -120,7 +120,7 @@ Only user-approved decisions. Do not add entries without explicit approval.
 **Decision:** When a version becomes active, delete the chunks of every older version of that document, insert their files into `cleanup_queue`, clear their `storage_path` and mark them `status='superseded'`. The version row (number, status, filename, page count) is kept.
 **Reason:** Retention grew without bound (`p` had 7 versions / 14 chunk rows for 2 active) and any future query that forgot the active-version predicate would silently return old content. The audit trail worth keeping is metadata, not embedded copies.
 **Alternatives considered:** keep everything (unbounded disk, latent stale-retrieval risk); delete version rows too (loses the history the UI shows).
-**Consequences:** An old version can no longer be re-activated without re-uploading. `GET /api/documents/:id/file` already served the active version, so nothing user-visible changed.
+**Consequences:** An old version can no longer be re-activated without re-uploading. `GET /api/documents/:id/file` already served the active version, so nothing user-visible changed. *Amended by D-021: the retired file is a database row, deleted in the same transaction.*
 
 ## D-016 · Section-aware prose chunking
 
@@ -160,3 +160,11 @@ Only user-approved decisions. Do not add entries without explicit approval.
 **Reason:** `refused` conflated "the documents don't cover this" with "that wasn't a question", so a greeting rendered inside the miss box, which reads as a failure.
 **Alternatives considered:** keeping `refused` and detecting greeting text in the UI (fragile); answering greetings through the model with citations stripped (slower, still ungrounded).
 **Consequences:** Stored turns have no `kind` column, so history infers it: citations present → answer, exact refusal text → refusal, otherwise clarify.
+
+## D-021 · PDFs live in Postgres, not on disk
+
+**Date:** 2026-12-13
+**Decision:** Store each uploaded PDF in `document_files(bytes bytea)`, keyed by version and deleted by cascade. `document_versions.storage_path` and the `cleanup_queue` are removed; the file and its metadata are written in one transaction.
+**Reason:** The free deployment target has no persistent disk. A file-on-disk design would lose every upload on restart while the database rows survived, leaving documents that could not be downloaded or re-indexed. A database write cannot half-succeed against its own row.
+**Alternatives considered:** object storage (S3/R2) — correct at scale but adds a provider and credentials for a demo; a paid persistent disk — the only option that keeps the original design, but not free.
+**Consequences:** Neon's 0.5 GB free tier bounds the library (roughly 100 four-megabyte PDFs). Moving to object storage later is a change inside `storage.ts`; the rest of the pipeline already reads bytes through that module.

@@ -1,18 +1,11 @@
 services:
   - type: web
-    name: margin-api
-    runtime: node
-    plan: starter
-    buildCommand: cd server && npm ci
-    startCommand: cd server && npm run migrate && npm start
+    name: margin
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health
-    disk:
-      name: margin-uploads
-      mountPath: /opt/render/project/src/server/uploads
-      sizeGB: 1
     envVars:
-      - key: NODE_VERSION
-        value: 22
       - key: DATABASE_URL
         sync: false
       - key: OPENROUTER_API_KEY
@@ -20,4 +13,4 @@ services:
       - key: WEB_ORIGIN
         sync: false
       - key: MAX_UPLOAD_MB
-        value: 4
+        value: 15

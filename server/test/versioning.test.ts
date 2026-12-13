@@ -23,8 +23,8 @@ async function seed() {
     [v2, 2, "processing"],
   ] as const) {
     await query(
-      `insert into document_versions(id, document_id, version, status, storage_path, original_filename)
-       values ($1, $2, $3, $4, '/tmp/does-not-matter.pdf', 'doc.pdf')`,
+      `insert into document_versions(id, document_id, version, status, original_filename)
+       values ($1, $2, $3, $4, 'doc.pdf')`,
       [id, docId, version, status],
     );
   }

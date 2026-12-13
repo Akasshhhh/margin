@@ -7,7 +7,8 @@ const num = (v: string | undefined, fallback: number) => {
 
 export const env = {
   databaseUrl: process.env.DATABASE_URL ?? "postgres://viral:viral@localhost:55440/viral",
-  port: num(process.env.PORT, 4001),
+  // The web app owns PORT (the host routes to it); the API stays internal.
+  port: num(process.env.API_PORT, 4001),
   openrouterKey: process.env.OPENROUTER_API_KEY ?? "",
   embeddingModel: process.env.EMBEDDING_MODEL ?? "openai/text-embedding-3-small",
   embeddingDimensions: num(process.env.EMBEDDING_DIMENSIONS, 1536),
@@ -22,7 +23,6 @@ export const env = {
   maxPdfPages: num(process.env.MAX_PDF_PAGES, 100),
   sessionTtlDays: num(process.env.SESSION_TTL_DAYS, 7),
   webOrigin: process.env.WEB_ORIGIN ?? "http://localhost:3001",
-  uploadDir: process.env.UPLOAD_DIR ?? new URL("../uploads", import.meta.url).pathname,
 };
 
 if (!env.openrouterKey) {
