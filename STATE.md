@@ -69,6 +69,14 @@ User conversation `351cc925-…`: 8 of 10 turns refused. Root cause measured: ev
 - Cleanup retry: forced failure recorded attempts=1, done_at NULL, error stored.
 - Fresh-copy `npm ci` + server typecheck + web build pass.
 
+## UI polish and chat history (2026-12-13)
+
+- Composer, message text and sources now share one column: measured 316/881 at 1440, 28/593 at 834, 20/374 at 390. The column is left-aligned to the pane instead of centred.
+- Rail rows keep a stable two-line layout; delete confirmation is a separate full-width bar (row 64px → 117px, meta unchanged).
+- Chat history: `GET /api/conversations` (tenant-scoped, tested) plus a Chats section in the rail and a mobile disclosure. Five rows then "All chats · N"; clicking restores messages, conversation id and document scope.
+- Softened: 4px radii, round status dots, no shadows or pills.
+- Ingest failures are translated into plain language (`server/src/errors.ts`, 5 tests).
+
 ## Fixed: NUL bytes in PDF text (2026-12-13)
 
 `AI_Engineering_Roadmap_Customized.pdf` failed with `invalid byte sequence for encoding "UTF8": 0x00`. Its text layer contains 34 NUL glyph mappings; Postgres `text` cannot store U+0000, so the chunk insert aborted the whole transaction. Fixed by stripping NUL and other C0 control bytes at extraction (`server/src/text.ts`, applied in `extract.ts`, `pipeline.ts`, and chat questions), with 4 unit tests. All three copies re-index: 41 pages, 178 chunks each, and answer questions.
