@@ -69,6 +69,10 @@ User conversation `351cc925-…`: 8 of 10 turns refused. Root cause measured: ev
 - Cleanup retry: forced failure recorded attempts=1, done_at NULL, error stored.
 - Fresh-copy `npm ci` + server typecheck + web build pass.
 
+## Fixed: NUL bytes in PDF text (2026-12-13)
+
+`AI_Engineering_Roadmap_Customized.pdf` failed with `invalid byte sequence for encoding "UTF8": 0x00`. Its text layer contains 34 NUL glyph mappings; Postgres `text` cannot store U+0000, so the chunk insert aborted the whole transaction. Fixed by stripping NUL and other C0 control bytes at extraction (`server/src/text.ts`, applied in `extract.ts`, `pipeline.ts`, and chat questions), with 4 unit tests. All three copies re-index: 41 pages, 178 chunks each, and answer questions.
+
 ## Open items from the 2026-12-13 deep review
 
 - ANN index (trigger: >50k chunks) and CI: deferred by request.
