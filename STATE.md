@@ -69,6 +69,10 @@ User conversation `351cc925-…`: 8 of 10 turns refused. Root cause measured: ev
 - Cleanup retry: forced failure recorded attempts=1, done_at NULL, error stored.
 - Fresh-copy `npm ci` + server typecheck + web build pass.
 
+## Three-column layout (2026-12-13)
+
+Chats rail (15rem) | conversation (1fr) | Documents + Evidence (21rem) at ≥1180px. The right rail collapses to a "Documents" overlay at 980–1180 and to chips below 980. The 74ch cap is gone: at 1440 the middle column is 864px and the header, question, answer, sources and composer all span 264→1080 with 0px unused on the right. Rail sizing, scroll-to-bottom on conversation load and greeting handling were fixed during verification.
+
 ## UI polish and chat history (2026-12-13)
 
 - Composer, message text and sources now share one column: measured 316/881 at 1440, 28/593 at 834, 20/374 at 390. The column is left-aligned to the pane instead of centred.
