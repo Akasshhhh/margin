@@ -3,6 +3,7 @@ import type {
   AuthUser,
   ChatRequest,
   ChatResponse,
+  ConversationSummary,
   DocumentSummary,
   MessageRow,
 } from "./types";
@@ -114,6 +115,9 @@ export const api = {
 
   chat: (body: ChatRequest) =>
     request<ChatResponse>("/api/chat", jsonBody(body)),
+
+  listConversations: () =>
+    request<{ conversations: ConversationSummary[] }>("/api/conversations"),
 
   getConversation: (conversationId: string) =>
     request<{ messages: MessageRow[] }>(

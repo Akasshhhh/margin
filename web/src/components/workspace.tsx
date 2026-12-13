@@ -21,6 +21,7 @@ import type {
   ChatAnswered,
   ChatIndexing,
   Citation,
+  ConversationSummary,
   DocumentSummary,
   PendingDocument,
 } from "@/lib/types";
@@ -62,6 +63,11 @@ type Turn =
 const POLL_MS = 2000;
 const SLOW_AFTER_MS = 120_000;
 const ALL = "all";
+// One column for the reading text, the sources list, the composer and the
+// question marker, so every block shares the same left and right edges.
+// Left-aligned to the chat pane (never re-centred): the measure is capped, the
+// spare width on the right belongs to the evidence rail.
+const COLUMN = "w-full max-w-[74ch] pl-5 pr-4 sm:pl-7 sm:pr-6";
 
 function nowMs(): number {
   return Date.now();
@@ -78,6 +84,21 @@ function validateFile(file: File): string | null {
 
 function isAskable(document: DocumentSummary): boolean {
   return document.status === "ready" || document.status === "processing";
+}
+
+/** "3m", "4h", "2d" for the chat list; empty when the timestamp is unreadable. */
+function relativeTime(iso: string): string {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return "";
+  const minutes = Math.floor((Date.now() - then) / 60_000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 60 * 24) return `${Math.floor(minutes / 60)}h`;
+  if (minutes < 60 * 24 * 7) return `${Math.floor(minutes / (60 * 24))}d`;
+  return new Date(then).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
 }
 
 function StatusMark({
@@ -240,6 +261,9 @@ export function Workspace() {
 
   const [messages, setMessages] = useState<Turn[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
+  const [showAllChats, setShowAllChats] = useState(false);
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [loadingConversation, setLoadingConversation] = useState(false);
   const [question, setQuestion] = useState("");
   const [pending, setPending] = useState(false);
   const [chatError, setChatError] = useState("");
@@ -336,6 +360,32 @@ export function Workspace() {
     };
   }, [handOverToComposer]);
 
+  const loadConversations = useCallback(async () => {
+    try {
+      const response = await api.listConversations();
+      setConversations(response.conversations);
+    } catch (err) {
+      if (isUnauthorized(err)) window.location.replace("/login");
+      // A missing history is not worth an error banner; the next refresh retries.
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .listConversations()
+      .then((response) => {
+        if (active) setConversations(response.conversations);
+      })
+      .catch((err: unknown) => {
+        // A missing history is not worth a banner; the next refresh retries.
+        if (active && isUnauthorized(err)) window.location.replace("/login");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const anyProcessing =
     documents?.some((document) => document.status === "processing") ?? false;
 
@@ -386,6 +436,45 @@ export function Workspace() {
     resetConversation();
     setQuestion("");
     inputRef.current?.focus();
+  }
+
+  /** Open a stored conversation and restore its scope. */
+  async function openConversation(summary: ConversationSummary) {
+    if (conversationId === summary.id) return;
+    resetConversation();
+    setSelectedId(summary.documentId ?? ALL);
+    setQuestion("");
+    setLoadingConversation(true);
+    try {
+      const response = await api.getConversation(summary.id);
+      setConversationId(summary.id);
+      setMessages(
+        response.messages.map((message): Turn =>
+          message.role === "assistant"
+            ? {
+                role: "assistant",
+                answered: {
+                  status: "answered",
+                  conversationId: summary.id,
+                  answer: message.content,
+                  citations: message.citations,
+                  refused: message.citations.length === 0,
+                },
+              }
+            : { role: "user", content: message.content },
+        ),
+      );
+      if (response.messages.some((m) => m.citations.length > 0)) setRailOpen(true);
+      inputRef.current?.focus();
+    } catch (err) {
+      if (isUnauthorized(err)) {
+        window.location.replace("/login");
+        return;
+      }
+      setChatError(errorMessage(err));
+    } finally {
+      setLoadingConversation(false);
+    }
   }
 
   async function uploadFile(file: File) {
@@ -483,28 +572,31 @@ export function Workspace() {
     }
   }
 
-  function documentActions(document: DocumentSummary) {
-    if (confirmDeleteId === document.id) {
-      return (
-        <>
-          <span className="mr-1 text-[11px] text-ink-soft">Delete permanently?</span>
-          <button
-            type="button"
-            className="btn btn-danger min-h-10 px-2 py-0.5 text-[11px]"
-            onClick={() => void deleteDocument(document)}
-          >
-            Delete
-          </button>
-          <button
-            type="button"
-            className="btn btn-quiet min-h-10 px-2 py-0.5 text-[11px]"
-            onClick={() => setConfirmDeleteId(null)}
-          >
-            Cancel
-          </button>
-        </>
-      );
-    }
+  /** A destructive confirmation, rendered as its own full-width bar. */
+  function confirmBar(document: DocumentSummary): ReactNode {
+    if (confirmDeleteId !== document.id) return null;
+    return (
+      <>
+        <button
+          type="button"
+          className="btn btn-danger min-h-9 px-2 py-0.5 text-[11px]"
+          onClick={() => void deleteDocument(document)}
+        >
+          Delete
+        </button>
+        <button
+          type="button"
+          className="btn btn-quiet min-h-9 px-2 py-0.5 text-[11px]"
+          onClick={() => setConfirmDeleteId(null)}
+        >
+          Cancel
+        </button>
+      </>
+    );
+  }
+
+  function documentActions(document: DocumentSummary): ReactNode {
+    if (confirmDeleteId === document.id) return null;
     return (
       <>
         {document.status === "failed" && (
@@ -622,11 +714,15 @@ export function Workspace() {
 
     if (response.status !== "indexing") {
       const answered = response;
+      const isNew = conversationId === null;
       setConversationId(answered.conversationId);
       replaceWait(null);
       setMessages((previous) => [...previous, { role: "assistant", answered }]);
       setPending(false);
       if (answered.citations.length > 0) setRailOpen(true);
+      // The title comes from the first question and the time from the last
+      // message, so the list is only right after refetching.
+      if (isNew || answered.citations.length > 0) void loadConversations();
       return;
     }
 
@@ -742,6 +838,39 @@ export function Workspace() {
     <div className="flex min-h-0 flex-1 flex-col min-[980px]:h-[calc(100dvh-3.5rem)]">
       {/* mobile: the rail as a chip scroller */}
       <div className="border-b border-rule min-[980px]:hidden">
+        {conversations.length > 0 && (
+          <details className="border-b border-rule">
+            <summary className="type-meta cursor-pointer px-4 py-2 select-none">
+              Chats · {conversations.length}
+            </summary>
+            <div className={showAllChats ? "max-h-52 overflow-y-auto" : ""}>
+              {(showAllChats ? conversations : conversations.slice(0, 5)).map((conversation) => (
+                <ChatRow
+                  key={conversation.id}
+                  title={conversation.title}
+                  where={conversation.documentName ?? "All documents"}
+                  when={relativeTime(conversation.updatedAt)}
+                  count={conversation.messageCount}
+                  active={conversationId === conversation.id}
+                  disabled={loadingConversation}
+                  onClick={() => void openConversation(conversation)}
+                />
+              ))}
+              {conversations.length > 5 && (
+                <div className="px-5 pb-3 pt-1">
+                  <button
+                    type="button"
+                    className="type-meta underline-offset-4 hover:text-ink hover:underline"
+                    aria-expanded={showAllChats}
+                    onClick={() => setShowAllChats((open) => !open)}
+                  >
+                    {showAllChats ? "Show fewer" : `All chats · ${conversations.length}`}
+                  </button>
+                </div>
+              )}
+            </div>
+          </details>
+        )}
         <div className="relative flex items-stretch gap-0 overflow-x-auto">
           <DocumentChip
             label="All documents"
@@ -777,7 +906,7 @@ export function Workspace() {
         {selected && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-rule px-4 py-2">
             <StatusMark status={selected.status} />
-            <span className="type-meta">
+            <span className="type-meta whitespace-nowrap tabular-nums">
               {selected.pageCount ?? "–"}p · v{selected.versionCount}
             </span>
             <div className="ml-auto flex flex-wrap items-center gap-1">
@@ -785,15 +914,73 @@ export function Workspace() {
             </div>
           </div>
         )}
+        {selected && confirmDeleteId === selected.id && (
+          <div className="flex items-center justify-between gap-2 border-t border-rule bg-accent-tint/60 px-4 py-2">
+            <span className="text-[11px] text-ink-soft">Delete this document?</span>
+            <span className="flex shrink-0 items-center gap-1">
+              {confirmBar(selected)}
+            </span>
+          </div>
+        )}
       </div>
 
       <div className="flex min-h-0 flex-1 min-[980px]:grid min-[980px]:grid-cols-[18rem_minmax(0,1fr)]">
-        {/* desktop rail */}
+        {/* desktop rail: chat history first (what you came back for), then
+            the document scope it filters, then the upload that feeds it */}
         <aside
-          aria-label="Documents"
+          aria-label="Documents and chats"
           className="hidden min-h-0 flex-col border-r border-rule min-[980px]:flex"
         >
           <div className="flex items-baseline justify-between gap-3 px-5 pt-5 pb-3">
+            <h2 className="type-meta !text-ink">Chats</h2>
+            <button
+              type="button"
+              className="type-meta underline-offset-4 hover:text-ink hover:underline"
+              onClick={newChat}
+            >
+              New chat
+            </button>
+          </div>
+
+          <nav
+            aria-label="Chat history"
+            className={`shrink-0 border-b border-rule ${
+              showAllChats ? "max-h-[37%] overflow-y-auto" : ""
+            }`}
+          >
+            {conversations.length === 0 ? (
+              <p className="px-5 pb-4 text-sm leading-relaxed text-ink-faint">
+                No chats yet.
+              </p>
+            ) : (
+              (showAllChats ? conversations : conversations.slice(0, 5)).map((conversation) => (
+                <ChatRow
+                  key={conversation.id}
+                  title={conversation.title}
+                  where={conversation.documentName ?? "All documents"}
+                  when={relativeTime(conversation.updatedAt)}
+                  count={conversation.messageCount}
+                  active={conversationId === conversation.id}
+                  disabled={loadingConversation}
+                  onClick={() => void openConversation(conversation)}
+                />
+              ))
+            )}
+            {conversations.length > 5 && (
+              <div className="px-5 pb-3 pt-1">
+                <button
+                  type="button"
+                  className="type-meta underline-offset-4 hover:text-ink hover:underline"
+                  aria-expanded={showAllChats}
+                  onClick={() => setShowAllChats((open) => !open)}
+                >
+                  {showAllChats ? "Show fewer" : `All chats · ${conversations.length}`}
+                </button>
+              </div>
+            )}
+          </nav>
+
+          <div className="flex items-baseline justify-between gap-3 px-5 pt-4 pb-2">
             <h2 className="type-meta !text-ink">Documents</h2>
             <span className="type-meta" aria-live="polite">
               {documents === null ? "loading" : documents.length}
@@ -825,6 +1012,7 @@ export function Workspace() {
                   .filter(Boolean)
                   .join(" · ")}
                 actions={documentActions(document)}
+                confirm={confirmBar(document)}
               />
             ))}
             {documents !== null && documents.length === 0 && (
@@ -837,7 +1025,7 @@ export function Workspace() {
           <div className="border-t border-rule p-4">
             <label
               onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={acceptDrop}
-              className={`flex cursor-pointer flex-col gap-2 border border-dashed px-3 py-3 transition-colors ${
+              className={`flex cursor-pointer flex-col gap-2 rounded-sm border border-dashed px-3 py-3 transition-colors ${
                 dragOver
                   ? "border-accent bg-accent-tint"
                   : "border-rule-strong hover:border-ink"
@@ -892,7 +1080,7 @@ export function Workspace() {
           }`}
         >
           <div className="border-b border-rule">
-            <div className="mx-auto flex min-h-14 w-full max-w-[76ch] items-center justify-between gap-4 px-4 sm:px-6">
+            <div className={`${COLUMN} flex min-h-14 items-center justify-between gap-4`}>
             <div className="flex min-w-0 items-baseline gap-3">
               <h1 className="truncate font-serif text-[1.15rem] leading-tight">
                 {scopeLabel}
@@ -935,7 +1123,7 @@ export function Workspace() {
           <div className="flex min-h-0 flex-1">
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
               <div className="min-h-0 flex-1 overflow-y-auto">
-                <div className="mx-auto w-full max-w-[76ch] px-4 py-8 sm:px-6 sm:py-10">
+                <div className={`${COLUMN} py-8 sm:py-10`}>
                   {documents === null ? (
                     <p className="type-meta flex items-center gap-2">
                       <Spinner className="h-3 w-3" />
@@ -990,10 +1178,9 @@ export function Workspace() {
                     {messages.map((turn, index) => {
                       if (turn.role === "user") {
                         return (
-                          <div key={`${index}-user`} className="flex gap-4">
-                            <span className="type-meta w-5 shrink-0 pt-1.5 text-right">Q</span>
-                            <p className="min-w-0 font-serif text-[1.2rem] leading-snug whitespace-pre-wrap text-ink">
-                              <span className="sr-only">You asked: </span>
+                          <div key={`${index}-user`}>
+                            <p className="type-meta">You</p>
+                            <p className="mt-1 font-serif text-[1.2rem] leading-snug whitespace-pre-wrap text-ink">
                               {turn.content}
                             </p>
                           </div>
@@ -1006,7 +1193,7 @@ export function Workspace() {
                           return (
                             <div
                               key={`${index}-wait`}
-                              className="ml-9 border border-danger/40 bg-accent-tint px-4 py-3"
+                              className="rounded-sm border border-danger/40 bg-accent-tint px-4 py-3"
                             >
                               <p className="font-serif text-lg text-danger">
                                 Indexing failed
@@ -1047,16 +1234,16 @@ export function Workspace() {
                           );
                         }
                         return (
-                          <div key={`${index}-wait`} className="ml-9">
+                          <div key={`${index}-wait`}>
                             <div className="flex items-center gap-3">
-                              <span aria-hidden className="h-2 w-2 animate-pulse bg-warn" />
+                              <span aria-hidden className="h-2 w-2 animate-pulse rounded-full bg-warn" />
                               <p className="font-serif text-lg">
                                 {turn.wait.kind === "slow"
                                   ? "This update is taking longer than usual."
                                   : "New version received. Indexing now."}
                               </p>
                             </div>
-                            <p className="mt-1.5 pl-5 text-sm leading-relaxed text-ink-soft">
+                            <p className="mt-1.5 text-sm leading-relaxed text-ink-soft">
                               {turn.wait.kind === "slow" ? (
                                 <>
                                   {names} is still processing after two
@@ -1072,7 +1259,7 @@ export function Workspace() {
                                 </>
                               )}
                             </p>
-                            <div className="mt-3 flex flex-wrap items-center gap-3 pl-5">
+                            <div className="mt-3 flex flex-wrap items-center gap-3">
                               {turn.wait.kind !== "slow" && (
                                 <span className="type-meta flex items-center gap-2">
                                   <Spinner className="h-3 w-3" />
@@ -1101,12 +1288,11 @@ export function Workspace() {
                       const { answered } = turn;
                       const noCitations = answered.citations.length === 0;
                       return (
-                        <article key={`${index}-assistant`} className="answer-in flex gap-4">
-                          <span className="type-meta w-5 shrink-0 pt-2 text-right">A</span>
-                          <div className="min-w-0 flex-1">
-                            <span className="sr-only">Answer: </span>
+                        <article key={`${index}-assistant`} className="answer-in">
+                          <p className="type-meta">Answer</p>
+                          <div className="mt-1">
                             {answered.refused || noCitations ? (
-                              <div className="border border-rule-strong bg-surface px-4 py-3">
+                              <div className="rounded-sm border border-rule-strong bg-surface px-4 py-3">
                                 <p className="font-serif text-lg">
                                   Not found in your documents
                                 </p>
@@ -1161,7 +1347,7 @@ export function Workspace() {
 
                     {pending && (
                       <div
-                        className="ml-9 flex items-center gap-3 text-sm text-ink-soft"
+                        className="flex items-center gap-3 text-sm text-ink-soft"
                         role="status"
                       >
                         <Spinner />
@@ -1194,7 +1380,7 @@ export function Workspace() {
               {chatError && (
                 <p
                   role="alert"
-                  className="mx-auto w-full max-w-[76ch] px-4 pb-2 text-sm text-danger sm:px-6"
+                  className={`${COLUMN} pb-2 text-sm text-danger`}
                 >
                   {chatError}
                 </p>
@@ -1202,13 +1388,13 @@ export function Workspace() {
 
               <form
                 onSubmit={submit}
-                className="border-t border-ink bg-paper/95 px-4 pb-3 pt-3 backdrop-blur-sm sm:px-6"
+                className="border-t border-ink bg-paper/95 pb-3 pt-3 backdrop-blur-sm"
               >
-                <div className="mx-auto w-full max-w-[76ch]">
+                <div className={COLUMN}>
                   <label htmlFor="question" className="sr-only">
                     Your question
                   </label>
-                  <div className="flex items-end gap-2 border border-rule-strong bg-surface focus-within:border-ink">
+                  <div className="flex items-end gap-2 rounded-sm border border-rule-strong bg-surface focus-within:border-ink">
                     <textarea
                       id="question"
                       ref={inputRef}
@@ -1291,6 +1477,7 @@ function RailRow({
   active,
   status,
   actions,
+  confirm,
   onClick,
 }: {
   label: string;
@@ -1298,61 +1485,121 @@ function RailRow({
   active: boolean;
   status?: Status;
   actions?: ReactNode;
+  /** A destructive confirmation, rendered as its own full-width bar. */
+  confirm?: ReactNode;
   onClick: () => void;
 }) {
   return (
     <div
-      className={`group flex items-stretch border-b border-rule ${
+      className={`group border-b border-rule ${
         active ? "bg-sunken/70" : "hover:bg-sunken/40"
       }`}
     >
-      <button
-        type="button"
-        onClick={onClick}
-        aria-current={active ? "true" : undefined}
-        className="flex min-w-0 flex-1 items-baseline gap-2.5 px-5 py-3 text-left"
-      >
-        <span
-          aria-hidden
-          className={`mt-[0.4rem] h-2 w-2 shrink-0 ${
-            active
-              ? "bg-accent"
-              : !status
-                ? "bg-rule-strong"
-                : status === "processing"
-                  ? "animate-pulse bg-warn"
-                  : status === "failed" || status === "none"
-                    ? "bg-danger"
-                    : "bg-good"
-          }`}
-        />
-        <span className="min-w-0 flex-1">
-          <span
-            className={`block truncate font-serif text-[15px] leading-snug ${
-              active ? "text-ink" : "text-ink-soft"
-            }`}
-            title={label}
-          >
-            {label}
-          </span>
-          {(meta || status) && (
-            <span className="mt-0.5 flex items-center gap-2">
-              {status && <StatusMark status={status} />}
-              {meta && <span className="type-meta">{meta}</span>}
-            </span>
-          )}
-        </span>
-      </button>
-      {actions && (
-        <div
-          className={`flex shrink-0 items-center gap-0.5 pr-2 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 ${
-            status === "failed" ? "opacity-100" : "opacity-0"
-          }`}
+      <div className="flex items-stretch">
+        <button
+          type="button"
+          onClick={onClick}
+          aria-current={active ? "true" : undefined}
+          className="flex min-w-0 flex-1 items-baseline gap-2.5 px-5 py-3 text-left"
         >
-          {actions}
+          <span
+            aria-hidden
+            className={`mt-[0.4rem] h-2 w-2 shrink-0 rounded-full ${
+              active
+                ? "bg-accent"
+                : !status
+                  ? "bg-rule-strong"
+                  : status === "processing"
+                    ? "animate-pulse bg-warn"
+                    : status === "failed" || status === "none"
+                      ? "bg-danger"
+                      : "bg-good"
+            }`}
+          />
+          <span className="min-w-0 flex-1">
+            <span
+              className={`block truncate font-serif text-[15px] leading-snug ${
+                active ? "text-ink" : "text-ink-soft"
+              }`}
+              title={label}
+            >
+              {label}
+            </span>
+            {(meta || status) && (
+              <span className="mt-0.5 flex items-center gap-2 overflow-hidden">
+                {status && <StatusMark status={status} />}
+                {meta && (
+                  <span className="type-meta whitespace-nowrap tabular-nums">
+                    {meta}
+                  </span>
+                )}
+              </span>
+            )}
+          </span>
+        </button>
+        {actions && !confirm && (
+          <div
+            className={`flex shrink-0 items-center gap-0.5 pr-2 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 ${
+              status === "failed" ? "opacity-100" : "opacity-0"
+            }`}
+          >
+            {actions}
+          </div>
+        )}
+      </div>
+      {confirm && (
+        <div className="flex items-center justify-between gap-2 border-t border-rule bg-accent-tint/60 px-5 py-2">
+          <span className="text-[11px] text-ink-soft">Delete this document?</span>
+          <span className="flex shrink-0 items-center gap-1">{confirm}</span>
         </div>
       )}
     </div>
+  );
+}
+
+/** One saved conversation in the rail. Two lines, both truncated, never wrapping. */
+function ChatRow({
+  title,
+  where,
+  when,
+  count,
+  active,
+  disabled,
+  onClick,
+}: {
+  title: string;
+  where: string;
+  when: string;
+  count: number;
+  active: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-current={active ? "true" : undefined}
+      title={`${title} · ${where}`}
+      className={`flex w-full flex-col gap-0.5 border-b border-rule/60 px-5 py-2.5 text-left disabled:opacity-60 ${
+        active ? "bg-sunken/70" : "hover:bg-sunken/40"
+      }`}
+    >
+      <span
+        className={`truncate font-serif text-[13.5px] leading-snug ${
+          active ? "text-ink" : "text-ink-soft"
+        }`}
+      >
+        {title}
+      </span>
+      <span className="flex min-w-0 items-baseline gap-2">
+        <span className="type-meta min-w-0 flex-1 truncate">{where}</span>
+        <span className="type-meta shrink-0 whitespace-nowrap">
+          {count} · {when}
+        </span>
+      </span>
+    </button>
   );
 }
 
@@ -1379,7 +1626,7 @@ function DocumentChip({
       {status && (
         <span
           aria-hidden
-          className={`h-1.5 w-1.5 ${
+          className={`h-1.5 w-1.5 rounded-full ${
             status === "ready"
               ? "bg-good"
               : status === "processing"
@@ -1425,7 +1672,7 @@ function EmptyState({
         onDragOver={onDragOver}
         onDragLeave={onDragLeave}
         onDrop={onDrop}
-        className={`mt-10 flex min-h-44 cursor-pointer flex-col justify-between gap-8 border border-dashed px-5 py-5 transition-colors sm:min-h-52 sm:px-7 sm:py-6 ${
+        className={`mt-10 flex min-h-44 cursor-pointer flex-col justify-between gap-8 rounded-sm border border-dashed px-5 py-5 transition-colors sm:min-h-52 sm:px-7 sm:py-6 ${
           dragOver
             ? "border-accent bg-accent-tint"
             : "border-rule-strong bg-surface hover:border-ink"
@@ -1478,7 +1725,7 @@ function IndexingState({
   return (
     <div className="py-4 sm:py-8">
       <div className="flex items-center gap-3">
-        <span aria-hidden className="h-2 w-2 animate-pulse bg-warn" />
+        <span aria-hidden className="h-2 w-2 animate-pulse rounded-full bg-warn" />
         <h2 className="font-serif text-2xl leading-snug">
           Indexing <span className="italic">{document.name}</span>…
         </h2>

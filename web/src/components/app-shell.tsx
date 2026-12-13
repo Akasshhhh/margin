@@ -95,7 +95,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             className="flex min-h-10 items-center gap-2 font-serif text-[1.2rem] leading-none tracking-tight"
           >
             ViralLens
-            <span aria-hidden="true" className="mt-0.5 h-1.5 w-1.5 bg-accent" />
+            <span aria-hidden="true" className="mt-0.5 h-1.5 w-1.5 rounded-full bg-accent" />
           </Link>
           <div className="ml-auto flex min-w-0 items-center gap-3">
             <span
