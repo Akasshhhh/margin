@@ -54,6 +54,45 @@ A five-minute tour:
 5. Delete the document; asking again returns nothing.
 6. Sign up as a second user — the first user's documents and IDs are invisible.
 
+## Deploy
+
+The API is a long-lived process with a Postgres connection pool, background ingestion (PDF parse → 1536-dim embeddings → one transaction) and private file storage. That does not fit Vercel's function model, so the split is:
+
+| Piece | Host | Why |
+|---|---|---|
+| Web (`web/`) | **Vercel** | Static/SSR Next app; rewrites `/api/*` to the API |
+| API (`server/`) | **Render** (Node, 1 GB disk) | Needs a persistent process, persistent disk and outbound calls that can take seconds |
+| Database | **Neon Postgres** | Managed Postgres with `pgvector` |
+
+### 1. Postgres
+
+Create a Neon project, then run the migrations against it once:
+
+```bash
+cd server
+DATABASE_URL='postgresql://…?sslmode=require' npm run migrate
+```
+
+`001_init.sql` enables the `vector` extension, so no manual step is needed.
+
+### 2. API on Render
+
+The repo ships a `render.yaml` blueprint. Create a Blueprint from the repo, or a Web Service with:
+
+- Build: `cd server && npm ci`
+- Start: `cd server && npm run migrate && npm start`
+- Disk mounted at `/opt/render/project/src/server/uploads` (uploads must survive a restart)
+- Env: `DATABASE_URL`, `OPENROUTER_API_KEY`, `WEB_ORIGIN=https://<your-app>.vercel.app`, `MAX_UPLOAD_MB=4`
+
+`MAX_UPLOAD_MB=4` is deliberate: Vercel's proxy limits request bodies, so larger PDFs must go straight to the API.
+
+### 3. Web on Vercel
+
+- Root directory: `web`
+- Env: `API_PROXY_URL=https://<your-api>.onrender.com`
+
+The rewrite proxies `/api/*` server-side, so the session cookie stays first-party and no CORS is needed.
+
 ## Architecture
 
 ```
