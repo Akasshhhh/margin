@@ -58,13 +58,35 @@ type Turn =
       role: "wait";
       wait: Wait;
       question: string;
-      documentId: string | null;
+      documentIds: string[] | null;
       conversationId: string | null;
     };
 
 const POLL_MS = 2000;
 const SLOW_AFTER_MS = 120_000;
-const ALL = "all";
+const SOURCES_KEY = "margin.sources";
+
+function readRememberedSources(): string[] | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(SOURCES_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberSources(ids: string[] | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (ids === null) window.localStorage.removeItem(SOURCES_KEY);
+    else window.localStorage.setItem(SOURCES_KEY, JSON.stringify(ids));
+  } catch {
+    /* storage can be unavailable; the filter still works for this session */
+  }
+}
 // One inset for everything inside the conversation column: the header, the
 // question and answer text, the sources rows, the refusal box, the composer.
 // Shared so every block keeps the same left and right edges; the column itself
@@ -261,7 +283,7 @@ function CitationMark({
 export function Workspace() {
   const [documents, setDocuments] = useState<DocumentSummary[] | null>(null);
   const [documentsError, setDocumentsError] = useState("");
-  const [selectedId, setSelectedId] = useState<string>(ALL);
+  const [sourceIds, setSourceIds] = useState<string[] | null>(readRememberedSources);
 
   const [messages, setMessages] = useState<Turn[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
@@ -295,24 +317,15 @@ export function Workspace() {
   // The document we just uploaded: when it turns ready, hand the composer back.
   const awaitingReady = useRef<string | null>(null);
 
-  const effectiveSelectedId =
-    selectedId !== ALL &&
-    documents !== null &&
-    !documents.some((document) => document.id === selectedId)
-      ? ALL
-      : selectedId;
-
-  const selected =
-    effectiveSelectedId === ALL
+  const sourceDocuments =
+    sourceIds === null
       ? null
-      : (documents?.find((document) => document.id === effectiveSelectedId) ??
-        null);
+      : (documents?.filter((document) => sourceIds.includes(document.id)) ?? []);
+  const selected = sourceDocuments?.length === 1 ? sourceDocuments[0] : null;
   const askable = documents?.filter(isAskable) ?? [];
   const hasDocuments = (documents?.length ?? 0) > 0;
   const canAsk =
-    effectiveSelectedId === ALL
-      ? askable.length > 0
-      : Boolean(selected && isAskable(selected));
+    sourceIds === null ? askable.length > 0 : (sourceDocuments?.length ?? 0) > 0;
 
   // The freshly uploaded document became ready: focus the composer and
   // offer a first question. Never send anything on the user's behalf.
@@ -506,14 +519,27 @@ export function Workspace() {
     setSelectedCitation(null);
   }, []);
 
-  function select(id: string) {
-    if (id === selectedId) return;
+  function setSources(next: string[] | null) {
     awaitingReady.current = null;
-    resetConversation();
-    setSelectedId(id);
+    setSourceIds(next);
+    rememberSources(next);
     setQuestion("");
-    applyUrl("/", "replace");
     inputRef.current?.focus();
+  }
+
+  /** Rail rows and mobile chips toggle one document in the current filter. */
+  function toggleSource(id: string) {
+    // From "All documents", picking one means "just this one".
+    if (sourceIds === null) {
+      setSources([id]);
+      return;
+    }
+    const next = sourceIds.includes(id)
+      ? sourceIds.filter((entry) => entry !== id)
+      : [...sourceIds, id];
+    const all = documents?.map((document) => document.id) ?? [];
+    if (all.length > 0 && next.length === all.length) setSources(null);
+    else setSources(next);
   }
 
   function newChat() {
@@ -537,7 +563,8 @@ export function Workspace() {
       setLoadingConversation(true);
       try {
         const response = await api.getConversation(id);
-        setSelectedId(response.conversation.documentId ?? ALL);
+        setSourceIds(response.conversation.documentIds);
+        rememberSources(response.conversation.documentIds);
         setConversationId(id);
         setMessages(
           response.messages.map((message): Turn =>
@@ -619,7 +646,8 @@ export function Workspace() {
       // Step 2: the new document is the selection, so the pane shows its
       // indexing state instead of a chat scoped to something older.
       resetConversation();
-      setSelectedId(uploaded.id);
+      setSourceIds([uploaded.id]);
+      rememberSources([uploaded.id]);
       awaitingReady.current = uploaded.id;
     } catch (err) {
       if (isUnauthorized(err)) {
@@ -684,7 +712,11 @@ export function Workspace() {
       setDocuments((previous) =>
         previous ? previous.filter((entry) => entry.id !== document.id) : previous,
       );
-      if (selectedId === document.id) select(ALL);
+      if (sourceIds && sourceIds.includes(document.id)) {
+        const next = sourceIds.filter((entry) => entry !== document.id);
+        setSourceIds(next);
+        rememberSources(next.length === 0 ? null : next);
+      }
       setConfirmDeleteId(null);
     } catch (err) {
       if (isUnauthorized(err)) {
@@ -798,7 +830,7 @@ export function Workspace() {
   async function ask(
     asked: string,
     args: {
-      documentId: string | null;
+      documentIds: string[] | null;
       conversationId: string | null;
       token: number;
       appendUser?: boolean;
@@ -815,7 +847,7 @@ export function Workspace() {
     try {
       response = await api.chat({
         question: asked,
-        documentId: args.documentId,
+        documentIds: args.documentIds,
         conversationId: args.conversationId,
       });
     } catch (err) {
@@ -867,7 +899,7 @@ export function Workspace() {
           role: "wait",
           wait,
           question: asked,
-          documentId: args.documentId,
+          documentIds: args.documentIds,
           conversationId: args.conversationId,
         },
       ];
@@ -895,12 +927,12 @@ export function Workspace() {
     const trimmed = question.trim();
     if (!trimmed || pending) return;
 
-    if (selectedId !== ALL && !canAsk) {
-      setChatError("Choose a ready document first.");
-      return;
-    }
-    if (selectedId === ALL && !canAsk) {
-      setChatError("No indexed documents yet. Upload a PDF first.");
+    if (!canAsk) {
+      setChatError(
+        sourceIds !== null && sourceIds.length === 0
+          ? "Select at least one document to ask about."
+          : "No indexed documents yet. Upload a PDF first.",
+      );
       return;
     }
 
@@ -909,7 +941,7 @@ export function Workspace() {
     if (pollTimer.current) clearTimeout(pollTimer.current);
     setQuestion("");
     void ask(trimmed, {
-      documentId: selectedId === ALL ? null : selectedId,
+      documentIds: sourceIds,
       conversationId,
       token,
       appendUser: true,
@@ -926,14 +958,14 @@ export function Workspace() {
   function askAgain(
     wait: Wait,
     asked: string,
-    documentId: string | null,
+    documentIds: string[] | null,
     convo: string | null,
   ) {
     const token = waitToken.current + 1;
     waitToken.current = token;
     if (pollTimer.current) clearTimeout(pollTimer.current);
     setMessages((previous) => previous.slice(0, -1));
-    void ask(asked, { documentId, conversationId: convo, token });
+    void ask(asked, { documentIds, conversationId: convo, token });
   }
 
   const lastAnswer = [...messages]
@@ -944,18 +976,23 @@ export function Workspace() {
   const answerCitations = lastAnswer?.answered.citations ?? [];
 
   const placeholder =
-    selectedId === ALL
-      ? hasDocuments
-        ? `Ask across ${documents?.length ?? 0} ${documents?.length === 1 ? "document" : "documents"}`
-        : "Ask across your documents"
-      : selected
-        ? `Ask about ${selected.name}`
-        : "Ask about a document";
+    sourceIds !== null && sourceIds.length === 0
+      ? "Select at least one document"
+      : sourceIds === null
+        ? hasDocuments
+          ? `Ask across ${documents?.length ?? 0} ${documents?.length === 1 ? "document" : "documents"}`
+          : "Ask across your documents"
+        : selected
+          ? `Ask about ${selected.name}`
+          : `Ask across ${sourceIds.length} selected ${sourceIds.length === 1 ? "document" : "documents"}`;
 
   const scopeLabel =
-    selectedId === ALL
+    sourceIds === null
       ? "All documents"
-      : (selected?.name ?? "All documents");
+      : sourceIds.length === 0
+        ? "No sources selected"
+        : (selected?.name ??
+          `${sourceIds.length} ${sourceIds.length === 1 ? "document" : "documents"}`);
 
   // The right rail's content, shared by the ≥1180px column and the 980–1180px
   // overlay: documents (scope, rows, upload) above evidence (this answer's
@@ -975,16 +1012,16 @@ export function Workspace() {
         <nav aria-label="Answer scope" className="min-h-0 flex-1 overflow-y-auto">
           <RailRow
             label="All documents"
-            active={selectedId === ALL}
-            onClick={() => select(ALL)}
+            active={sourceIds === null}
+            onClick={() => setSources(null)}
             meta={documents === null ? "" : `${askable.length} indexed`}
           />
           {documents?.map((document) => (
             <RailRow
               key={document.id}
               label={document.name}
-              active={selectedId === document.id}
-              onClick={() => select(document.id)}
+              active={(sourceIds ?? []).includes(document.id)}
+              onClick={() => toggleSource(document.id)}
               status={document.status}
               meta={[
                 document.pageCount !== null ? `${document.pageCount}p` : null,
@@ -1103,7 +1140,13 @@ export function Workspace() {
                   key={conversation.id}
                   id={conversation.id}
                   title={conversation.title}
-                  where={conversation.documentName ?? "All documents"}
+                  where={
+                    conversation.documentIds === null
+                      ? "All documents"
+                      : conversation.documentNames.length === 1
+                        ? conversation.documentNames[0]
+                        : `${conversation.documentNames.length} documents`
+                  }
                   when={relativeTime(conversation.updatedAt)}
                   count={conversation.messageCount}
                   active={conversationId === conversation.id}
@@ -1136,16 +1179,16 @@ export function Workspace() {
         <div className="relative flex items-stretch gap-0 overflow-x-auto">
           <DocumentChip
             label="All documents"
-            active={selectedId === ALL}
-            onClick={() => select(ALL)}
+            active={sourceIds === null}
+            onClick={() => setSources(null)}
           />
           {documents?.map((document) => (
             <DocumentChip
               key={document.id}
               label={document.name}
               status={document.status}
-              active={selectedId === document.id}
-              onClick={() => select(document.id)}
+              active={(sourceIds ?? []).includes(document.id)}
+              onClick={() => toggleSource(document.id)}
             />
           ))}
           <label className="flex shrink-0 cursor-pointer items-center gap-2 border-l border-rule px-4 py-3 text-sm text-ink-soft hover:text-ink">
@@ -1213,7 +1256,13 @@ export function Workspace() {
                   key={conversation.id}
                   id={conversation.id}
                   title={conversation.title}
-                  where={conversation.documentName ?? "All documents"}
+                  where={
+                    conversation.documentIds === null
+                      ? "All documents"
+                      : conversation.documentNames.length === 1
+                        ? conversation.documentNames[0]
+                        : `${conversation.documentNames.length} documents`
+                  }
                   when={relativeTime(conversation.updatedAt)}
                   count={conversation.messageCount}
                   active={conversationId === conversation.id}
@@ -1264,7 +1313,7 @@ export function Workspace() {
                 {scopeLabel}
               </h1>
               {selected && <StatusMark status={selected.status} />}
-              {selectedId === ALL && documents !== null && hasDocuments && (
+              {sourceIds === null && documents !== null && hasDocuments && (
                 <span className="type-meta hidden sm:inline">
                   {documents.length} {documents.length === 1 ? "document" : "documents"}
                 </span>
@@ -1325,9 +1374,13 @@ export function Workspace() {
                   ) : messages.length === 0 && !pending ? (
                     <div className="py-10">
                       <p className="font-serif text-2xl leading-snug">
-                        {selectedId === ALL
+                        {sourceIds === null
                           ? "Ask across your documents."
-                          : `Ask about ${selected?.name ?? "this document"}.`}
+                          : sourceIds.length === 0
+                            ? "Choose the documents to ask."
+                            : selected
+                              ? `Ask about ${selected.name}.`
+                              : `Ask across ${sourceIds.length} documents.`}
                       </p>
                       <p className="mt-2 max-w-[52ch] text-sm leading-relaxed text-ink-soft">
                         Start with something specific: a section, a figure, a
@@ -1390,7 +1443,7 @@ export function Workspace() {
                                     askAgain(
                                       turn.wait,
                                       turn.question,
-                                      turn.documentId,
+                                      turn.documentIds,
                                       turn.conversationId,
                                     )
                                   }
@@ -1441,7 +1494,7 @@ export function Workspace() {
                                   askAgain(
                                     turn.wait,
                                     turn.question,
-                                    turn.documentId,
+                                    turn.documentIds,
                                     turn.conversationId,
                                   )
                                 }
