@@ -12,8 +12,8 @@ import { chunkPages, type ChunkStrategy } from "../src/ingest/chunk.js";
 type Case = { doc: string; q: string; expect: string };
 
 const CASES: Case[] = [
-  { doc: "resume", q: "How can I contact him?", expect: "98962" },
-  { doc: "resume", q: "What is his email?", expect: "akashmishra9896@gmail.com" },
+  { doc: "resume", q: "How can I contact them?", expect: process.env.RESUME_CONTACT ?? "@" },
+  { doc: "resume", q: "What is their email?", expect: process.env.RESUME_CONTACT ?? "@" },
   { doc: "resume", q: "What CGPA did he get?", expect: "8.95" },
   { doc: "resume", q: "Which university did he attend?", expect: "Chitkara" },
   { doc: "resume", q: "Which employer came after Redbelly?", expect: "CloudJune" },

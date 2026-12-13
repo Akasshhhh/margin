@@ -39,10 +39,10 @@ test("RRF respects the limit", () => {
 
 test("bestQuote picks the sentence that matches the answer", () => {
   const content =
-    "Akash Mishra Blockchain and DeFi Engineer. Skills include Solidity and Hardhat. Contact: +91 98962 38086 | akashmishra9896@gmail.com. Education: Chitkara University.";
-  const quote = bestQuote(content, "You can reach him at akashmishra9896@gmail.com or +91 98962 38086.");
+    "Jordan Lee Platform Engineer. Skills include TypeScript and PostgreSQL. Contact: +1 555 010 4477 | jordan.lee@example.com. Education: State University.";
+  const quote = bestQuote(content, "You can reach them at jordan.lee@example.com or +1 555 010 4477.");
   assert.match(quote, /Contact/i);
-  assert.match(quote, /98962/);
+  assert.match(quote, /4477/);
 });
 
 test("bestQuote falls back to the chunk head when nothing matches", () => {
