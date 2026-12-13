@@ -6,8 +6,12 @@ import { api, errorMessage, isUnauthorized } from "@/lib/api";
 import type { AuthUser } from "@/lib/types";
 import { Spinner } from "./spinner";
 
+// Cached across route changes: opening /c/<id> mounts a new AppShell, and
+// without this every chat switch blanks the screen with the loading state.
+let cachedUser: AuthUser | null = null;
+
 export function AppShell({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(cachedUser);
   const [error, setError] = useState("");
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState("");
@@ -17,11 +21,13 @@ export function AppShell({ children }: { children: ReactNode }) {
     api
       .me()
       .then(({ user }) => {
+        cachedUser = user;
         if (active) setUser(user);
       })
       .catch((err: unknown) => {
         if (!active) return;
         if (isUnauthorized(err)) {
+          cachedUser = null;
           window.location.replace("/login");
         } else {
           setError(errorMessage(err));
@@ -37,6 +43,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     setSignOutError("");
     try {
       await api.logout();
+      cachedUser = null;
       // Full reload so no cached route or component state outlives the session.
       window.location.replace("/login");
     } catch (err) {

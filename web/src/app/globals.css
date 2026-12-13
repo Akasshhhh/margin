@@ -87,6 +87,16 @@
     max-width: 66ch;
   }
 
+  /* Section headings in the rails: mono, but heavier than metadata. */
+  .panel-title {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 1.4;
+    letter-spacing: 0.06em;
+    font-weight: 600;
+    color: var(--color-ink);
+  }
+
   .type-meta {
     font-family: var(--font-mono);
     font-size: 11px;

@@ -180,7 +180,7 @@ function CitationDrawer({
         className="absolute inset-y-0 right-0 flex w-full max-w-[29rem] flex-col border-l border-ink bg-surface"
       >
         <div className="flex items-center justify-between border-b border-rule px-5 py-3">
-          <h2 id="citation-heading" className="type-meta !text-ink">
+          <h2 id="citation-heading" className="panel-title">
             Source
           </h2>
           <button
@@ -966,7 +966,7 @@ export function Workspace() {
     <>
       <div className="flex min-h-0 max-h-[58%] shrink-0 flex-col">
         <div className="flex items-baseline justify-between gap-3 px-5 pt-5 pb-2">
-          <h2 className="type-meta !text-ink">Documents</h2>
+          <h2 className="panel-title">Documents</h2>
           <span className="type-meta" aria-live="polite">
             {documents === null ? "loading" : documents.length}
           </span>
@@ -1006,10 +1006,10 @@ export function Workspace() {
         <div className="border-t border-rule p-4">
           <label
             onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={acceptDrop}
-            className={`flex cursor-pointer flex-col gap-2 rounded-sm border border-dashed px-3 py-3 transition-colors ${
+            className={`flex cursor-pointer flex-col gap-2 rounded-sm border px-3 py-3 transition-colors ${
               dragOver
                 ? "border-accent bg-accent-tint"
-                : "border-rule-strong hover:border-ink"
+                : "border-ink/35 bg-surface hover:border-ink hover:bg-sunken/40"
             }`}
           >
             <input
@@ -1055,7 +1055,7 @@ export function Workspace() {
         className="flex min-h-0 flex-1 flex-col border-t border-ink"
       >
         <div className="flex items-baseline justify-between gap-3 px-5 pt-4 pb-2">
-          <h2 className="type-meta !text-ink">Evidence</h2>
+          <h2 className="panel-title">Evidence</h2>
           <span className="type-meta">{answerCitations.length}</span>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto pb-4">
@@ -1122,6 +1122,14 @@ export function Workspace() {
                   </button>
                 </div>
               )}
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 border-t border-rule px-5 py-2.5 text-left text-sm text-ink-soft hover:text-ink"
+                onClick={newChat}
+              >
+                <span aria-hidden className="font-mono text-base leading-none">+</span>
+                New chat
+              </button>
             </div>
           </details>
         )}
@@ -1188,14 +1196,7 @@ export function Workspace() {
           className="hidden min-h-0 flex-col border-r border-rule min-[980px]:flex"
         >
           <div className="flex items-baseline justify-between gap-3 px-5 pt-5 pb-3">
-            <h2 className="type-meta !text-ink">Chats</h2>
-            <button
-              type="button"
-              className="type-meta underline-offset-4 hover:text-ink hover:underline"
-              onClick={newChat}
-            >
-              New chat
-            </button>
+            <h2 className="panel-title">Chats</h2>
           </div>
 
           <nav
@@ -1233,6 +1234,17 @@ export function Workspace() {
               </div>
             )}
           </nav>
+
+          <div className="border-t border-rule p-3">
+            <button
+              type="button"
+              className="btn btn-quiet min-h-10 w-full justify-start gap-2 text-sm"
+              onClick={newChat}
+            >
+              <span aria-hidden className="font-mono text-base leading-none">+</span>
+              New chat
+            </button>
+          </div>
         </aside>
 
         {/* Middle: the conversation, edge to edge inside its column */}
@@ -1259,15 +1271,6 @@ export function Workspace() {
               )}
             </div>
             <div className="flex shrink-0 items-center gap-1">
-              {messages.length > 0 && (
-                <button
-                  type="button"
-                  className="btn btn-quiet min-h-10 text-xs"
-                  onClick={newChat}
-                >
-                  New chat
-                </button>
-              )}
               {/* Overlay trigger, 980–1180px only: the rail is not a column there */}
               <button
                 ref={panelButtonRef}
@@ -1631,7 +1634,7 @@ export function Workspace() {
             className="absolute inset-y-0 right-0 flex w-full max-w-[22rem] flex-col border-l border-ink bg-surface"
           >
             <div className="flex items-center justify-between border-b border-rule px-5 py-3">
-              <h2 id="documents-panel-heading" className="type-meta !text-ink">
+              <h2 id="documents-panel-heading" className="panel-title">
                 Documents and sources
               </h2>
               <button
@@ -1867,7 +1870,7 @@ function EmptyState({
         className={`mt-10 flex min-h-44 cursor-pointer flex-col justify-between gap-8 rounded-sm border border-dashed px-5 py-5 transition-colors sm:min-h-52 sm:px-7 sm:py-6 ${
           dragOver
             ? "border-accent bg-accent-tint"
-            : "border-rule-strong bg-surface hover:border-ink"
+            : "border-ink/30 bg-surface hover:border-ink hover:bg-sunken/40"
         }`}
       >
         <input
