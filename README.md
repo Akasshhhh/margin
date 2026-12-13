@@ -44,6 +44,7 @@ The UI is a three-column workspace: chats on the left, the conversation in the m
 | Tenant isolation | `user_id` in every document/chunk/conversation/citation query; ownership miss returns 404 |
 | No stale versions | `documents.active_version_id` is the only retrieval gate; replacement nulls it and re-activates only after successful indexing |
 | Visible failure | A failed replacement leaves the document inactive with `status=failed` and a retry path; it never answers from the superseded version |
+| Conversational turns stay conversational | Greetings and filler return `kind: "clarify"` with no retrieval and no citations; only a genuine miss renders the "not found" state |
 | Grounded answers | A low similarity floor plus "no lexical match" refuses before the model is called; an answer without a resolved citation is refused as well |
 | Citations point at the right evidence | The quoted excerpt is the sentence in the chunk that matches the answer, not the chunk's first 280 characters |
 | Prompt injection | Excerpts are delimited and labelled untrusted; the answer path has no tools; citations are validated server-side |

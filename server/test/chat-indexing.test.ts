@@ -97,3 +97,35 @@ test("a failed update tells the client to stop polling and retry", async () => {
     await query("delete from users where id = $1", [userId]);
   }
 });
+
+test("a greeting is a conversational reply, not a refusal", async () => {
+  const email = `greet-${randomUUID()}@example.com`;
+  const signup = await api("/api/auth/signup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password: "greeting-password" }),
+  });
+  assert.equal(signup.status, 201);
+
+  const res = await api("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question: "yooo" }),
+  });
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as {
+    kind: string;
+    refused: boolean;
+    answer: string;
+    citations: unknown[];
+  };
+  assert.equal(body.kind, "clarify");
+  assert.equal(body.refused, false);
+  assert.deepEqual(body.citations, []);
+  assert.match(body.answer, /ask me anything/i);
+
+  const { user } = (await (
+    await api("/api/auth/me")
+  ).json()) as { user: { id: string } };
+  await query("delete from users where id = $1", [user.id]);
+});

@@ -544,10 +544,18 @@ export function Workspace() {
                   role: "assistant",
                   answered: {
                     status: "answered",
+                    kind:
+                      message.citations.length > 0
+                        ? "answer"
+                        : /^I couldn.t find this in your documents\.?$/i.test(message.content.trim())
+                          ? "refusal"
+                          : "clarify",
                     conversationId: id,
                     answer: message.content,
                     citations: message.citations,
-                    refused: message.citations.length === 0,
+                    refused:
+                      message.citations.length === 0 &&
+                      /^I couldn.t find this in your documents\.?$/i.test(message.content.trim()),
                   },
                 }
               : { role: "user", content: message.content },
@@ -1441,12 +1449,14 @@ export function Workspace() {
                       }
 
                       const { answered } = turn;
-                      const noCitations = answered.citations.length === 0;
+                      const isRefusal =
+                        answered.kind === "refusal" ||
+                        (answered.kind === undefined && answered.refused);
                       return (
                         <article key={`${index}-assistant`} className="answer-in">
                           <p className="type-meta">Answer</p>
                           <div className="mt-1">
-                            {answered.refused || noCitations ? (
+                            {isRefusal ? (
                               <div className="rounded-sm border border-rule-strong bg-surface px-4 py-3">
                                 <p className="font-serif text-lg">
                                   Not found in your documents

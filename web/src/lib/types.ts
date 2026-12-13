@@ -35,6 +35,8 @@ export type ChatRequest = {
 
 export type ChatAnswered = {
   status: "answered";
+  /** "clarify" is a conversational reply, not a document answer and not a miss. */
+  kind: "answer" | "clarify" | "refusal";
   conversationId: string;
   answer: string;
   citations: Citation[];

@@ -152,3 +152,11 @@ Only user-approved decisions. Do not add entries without explicit approval.
 **Reason:** Login brute force and runaway model cost were open on a public deployment.
 **Alternatives considered:** `express-rate-limit` (a dependency for ~30 lines); a Redis-backed limiter (unnecessary for one instance).
 **Consequences:** Limits are per-instance and reset on restart. A multi-instance deployment needs a shared store; noted as the upgrade path.
+
+## D-020 · A clarification is not a refusal
+
+**Date:** 2026-12-13
+**Decision:** Chat responses carry `kind: "answer" | "clarify" | "refusal"`. Greetings and filler return `kind: "clarify"` — a scope-aware conversational line, no retrieval, no citations, `refused: false` — and the UI renders it as plain prose. Only `kind: "refusal"` gets the "Not found in your documents" treatment.
+**Reason:** `refused` conflated "the documents don't cover this" with "that wasn't a question", so a greeting rendered inside the miss box, which reads as a failure.
+**Alternatives considered:** keeping `refused` and detecting greeting text in the UI (fragile); answering greetings through the model with citations stripped (slower, still ungrounded).
+**Consequences:** Stored turns have no `kind` column, so history infers it: citations present → answer, exact refusal text → refusal, otherwise clarify.

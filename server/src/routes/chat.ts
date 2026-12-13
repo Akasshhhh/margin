@@ -179,8 +179,25 @@ chatRouter.post("/", async (req, res) => {
 
   if (isUnclear(question)) {
     const greeting = GREETING.test(question.trim().replace(/[.!?\s]+$/, ""));
+    const scopedName = documentId
+      ? await query<{ name: string }>("select name from documents where id = $1 and user_id = $2", [
+          documentId,
+          user.id,
+        ]).then((r) => r.rows[0]?.name)
+      : null;
+    const documentTotal = await query<{ n: string }>(
+      `select count(*)::text as n from documents d
+        join document_versions v on v.id = d.active_version_id and v.status = 'ready'
+       where d.user_id = $1`,
+      [user.id],
+    ).then((r) => Number(r.rows[0]?.n ?? 0));
+    const target = scopedName
+      ? scopedName
+      : documentTotal > 0
+        ? `the ${documentTotal} ${documentTotal === 1 ? "document" : "documents"} you have selected`
+        : "your documents";
     const clarification = greeting
-      ? 'Hello. Ask a question about the documents you have selected — for example, "what is the notice period?" — and I\'ll answer with the page it came from.'
+      ? `Hi — ask me anything about ${target}. Every answer points to the page it came from.`
       : 'I didn\'t catch a question there. Ask something about the document — for example, "which companies did he work at?"';
     await query("insert into messages(conversation_id, role, content) values ($1, 'user', $2)", [
       conversationId,
@@ -195,10 +212,11 @@ chatRouter.post("/", async (req, res) => {
     );
     res.json({
       status: "answered",
+      kind: "clarify",
       conversationId,
       answer: clarification,
       citations: [],
-      refused: true,
+      refused: false,
     });
     return;
   }
@@ -272,6 +290,7 @@ chatRouter.post("/", async (req, res) => {
 
   res.json({
     status: "answered",
+    kind: refused ? "refusal" : "answer",
     conversationId,
     answer,
     citations: refused ? [] : persisted,
