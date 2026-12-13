@@ -3,7 +3,22 @@ import test from "node:test";
 import { isUnclear } from "../src/routes/chat.js";
 
 test("greetings are not treated as document questions", () => {
-  for (const greeting of ["hello", "Hi!", "hey", "good morning", "  Hello.  "]) {
+  for (const greeting of [
+    "hello",
+    "Hi!",
+    "hey",
+    "good morning",
+    "  Hello.  ",
+    "yooo",
+    "yoo",
+    "yo",
+    "howdy",
+    "what's up",
+    "sup",
+    "hi there",
+    "hey all",
+    "good morning everyone",
+  ]) {
     assert.equal(isUnclear(greeting), true, greeting);
   }
 });

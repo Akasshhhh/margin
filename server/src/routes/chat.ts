@@ -14,7 +14,7 @@ const FILLER =
 // A greeting is not a document question. Answering "hello" with four citations
 // attaches evidence to a sentence the documents never supported.
 const GREETING =
-  /^(hi|hey+|hello+|yo|sup|good (morning|afternoon|evening)|how are you|how's it going)[\s!.?]*$/i;
+  /^(hi+|hey+|hello+|yo+|sup|howdy|greetings|(hi+|hey+|hello+)\s+(there|all|everyone)|good (morning|afternoon|evening|day)(\s+(there|all|everyone))?|how are you|how's it going|what'?s up|wassup|watcha doing)[\s!.?]*$/i;
 
 /** "yurr" is not a question; answering it confidently reads as a hallucination. */
 export function isUnclear(message: string): boolean {
