@@ -63,11 +63,11 @@ type Turn =
 const POLL_MS = 2000;
 const SLOW_AFTER_MS = 120_000;
 const ALL = "all";
-// One column for the reading text, the sources list, the composer and the
-// question marker, so every block shares the same left and right edges.
-// Left-aligned to the chat pane (never re-centred): the measure is capped, the
-// spare width on the right belongs to the evidence rail.
-const COLUMN = "w-full max-w-[74ch] pl-5 pr-4 sm:pl-7 sm:pr-6";
+// One inset for everything inside the conversation column: the header, the
+// question and answer text, the sources rows, the refusal box, the composer.
+// Shared so every block keeps the same left and right edges; the column itself
+// fills its grid track, with no measure cap and no spare width on the right.
+const PANE = "w-full px-6";
 
 function nowMs(): number {
   return Date.now();
@@ -268,7 +268,8 @@ export function Workspace() {
   const [pending, setPending] = useState(false);
   const [chatError, setChatError] = useState("");
   const [selectedCitation, setSelectedCitation] = useState<Citation | null>(null);
-  const [railOpen, setRailOpen] = useState(true);
+  // 980–1180px only: the documents/evidence rail as an overlay.
+  const [panelOpen, setPanelOpen] = useState(false);
   const [suggestion, setSuggestion] = useState<string | null>(null);
 
   const [uploading, setUploading] = useState(false);
@@ -279,7 +280,10 @@ export function Workspace() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const endRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const panelButtonRef = useRef<HTMLButtonElement>(null);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const attemptStart = useRef(0);
   // Guards against a selection change mid-wait resuming a stale question.
@@ -400,8 +404,16 @@ export function Workspace() {
 
   useEffect(() => {
     if (messages.length === 0 && !pending) return;
-    endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
-  }, [messages.length, pending]);
+    // Instant, not smooth: opening a saved conversation must land on the newest
+    // message, and a smooth animation can be overtaken by the citations render.
+    // One frame later: citations and source rows change the height, and
+    // scrolling before they lay out leaves the newest line under the composer.
+    const frame = requestAnimationFrame(() => {
+      const scroller = scrollRef.current;
+      if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [messages.length, pending, conversationId]);
 
   useEffect(
     () => () => {
@@ -410,7 +422,64 @@ export function Workspace() {
     [],
   );
 
+  const openCitation = useCallback((citation: Citation) => {
+    setSelectedCitation(citation);
+    setPanelOpen(false);
+  }, []);
+
   const closeCitation = useCallback(() => setSelectedCitation(null), []);
+
+  const closePanel = useCallback(() => {
+    setPanelOpen(false);
+    panelButtonRef.current?.focus();
+  }, []);
+
+  // Overlay panel (980–1180px): Escape and outside click close it, Tab stays
+  // inside it, and focus returns to the button that opened it.
+  useEffect(() => {
+    if (!panelOpen) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const focusable = () =>
+      Array.from(
+        panel.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]):not(.sr-only), select, textarea, [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => element.getClientRects().length > 0);
+    focusable()[0]?.focus();
+
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        closePanel();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const items = focusable();
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    const onPointer = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (panel.contains(target) || panelButtonRef.current?.contains(target)) {
+        return;
+      }
+      setPanelOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("mousedown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", onPointer);
+    };
+  }, [panelOpen, closePanel]);
 
   const resetConversation = useCallback(() => {
     waitToken.current += 1;
@@ -464,7 +533,7 @@ export function Workspace() {
             : { role: "user", content: message.content },
         ),
       );
-      if (response.messages.some((m) => m.citations.length > 0)) setRailOpen(true);
+      if (response.messages.some((m) => m.citations.length > 0)) setPanelOpen(true);
       inputRef.current?.focus();
     } catch (err) {
       if (isUnauthorized(err)) {
@@ -719,7 +788,7 @@ export function Workspace() {
       replaceWait(null);
       setMessages((previous) => [...previous, { role: "assistant", answered }]);
       setPending(false);
-      if (answered.citations.length > 0) setRailOpen(true);
+      if (answered.citations.length > 0) setPanelOpen(true);
       // The title comes from the first question and the time from the last
       // message, so the list is only right after refetching.
       if (isNew || answered.citations.length > 0) void loadConversations();
@@ -834,6 +903,137 @@ export function Workspace() {
       ? "All documents"
       : (selected?.name ?? "All documents");
 
+  // The right rail's content, shared by the ≥1180px column and the 980–1180px
+  // overlay: documents (scope, rows, upload) above evidence (this answer's
+  // sources). The upload sits at the bottom of the documents section: the list
+  // is scanned repeatedly, adding a PDF is occasional, and a dropzone at the
+  // top would push the live status of what is already indexed down the rail.
+  const railDocuments = (
+    <>
+      <div className="flex min-h-0 max-h-[58%] shrink-0 flex-col">
+        <div className="flex items-baseline justify-between gap-3 px-5 pt-5 pb-2">
+          <h2 className="type-meta !text-ink">Documents</h2>
+          <span className="type-meta" aria-live="polite">
+            {documents === null ? "loading" : documents.length}
+          </span>
+        </div>
+
+        <nav aria-label="Answer scope" className="min-h-0 flex-1 overflow-y-auto">
+          <RailRow
+            label="All documents"
+            active={selectedId === ALL}
+            onClick={() => select(ALL)}
+            meta={documents === null ? "" : `${askable.length} indexed`}
+          />
+          {documents?.map((document) => (
+            <RailRow
+              key={document.id}
+              label={document.name}
+              active={selectedId === document.id}
+              onClick={() => select(document.id)}
+              status={document.status}
+              meta={[
+                document.pageCount !== null ? `${document.pageCount}p` : null,
+                document.versionCount > 0 ? `v${document.versionCount}` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              actions={documentActions(document)}
+              confirm={confirmBar(document)}
+            />
+          ))}
+          {documents !== null && documents.length === 0 && (
+            <p className="px-5 py-4 text-sm leading-relaxed text-ink-faint">
+              No documents yet. Add a PDF below.
+            </p>
+          )}
+        </nav>
+
+        <div className="border-t border-rule p-4">
+          <label
+            onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={acceptDrop}
+            className={`flex cursor-pointer flex-col gap-2 rounded-sm border border-dashed px-3 py-3 transition-colors ${
+              dragOver
+                ? "border-accent bg-accent-tint"
+                : "border-rule-strong hover:border-ink"
+            }`}
+          >
+            <input
+              type="file"
+              accept="application/pdf,.pdf"
+              className="sr-only"
+              disabled={uploading}
+              onChange={pickFile}
+            />
+            <span className="flex items-center gap-2 font-serif text-[15px]">
+              {uploading ? <Spinner className="h-3.5 w-3.5" /> : <DocIcon />}
+              {uploading ? "Uploading…" : "Add document"}
+            </span>
+            <span className="type-meta">PDF · up to 15 MB</span>
+          </label>
+          {uploadError && (
+            <p role="alert" className="mt-2 text-sm text-danger">
+              {uploadError}
+            </p>
+          )}
+          {actionError && (
+            <p role="alert" className="mt-2 text-sm text-danger">
+              {actionError}
+            </p>
+          )}
+          {documentsError && (
+            <p role="alert" className="mt-2 text-sm text-danger">
+              {documentsError}{" "}
+              <button
+                type="button"
+                className="underline underline-offset-4"
+                onClick={() => void loadDocuments()}
+              >
+                Try again
+              </button>
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div
+        aria-label="Evidence"
+        className="flex min-h-0 flex-1 flex-col border-t border-ink"
+      >
+        <div className="flex items-baseline justify-between gap-3 px-5 pt-4 pb-2">
+          <h2 className="type-meta !text-ink">Evidence</h2>
+          <span className="type-meta">{answerCitations.length}</span>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto pb-4">
+          {answerCitations.length === 0 ? (
+            <p className="px-5 text-sm leading-relaxed text-ink-faint">
+              Sources appear here.
+            </p>
+          ) : (
+            <ol>
+              {answerCitations.map((citation, index) => (
+                <li key={`${citation.chunkId}-${index}`}>
+                  <button
+                    type="button"
+                    onClick={() => openCitation(citation)}
+                    className="flex w-full items-baseline gap-2 border-b border-rule/60 px-5 py-2 text-left hover:bg-sunken/60"
+                  >
+                    <span className="font-mono text-[11px] tabular-nums text-accent">
+                      p.{citation.page}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate font-serif text-sm">
+                      {citation.documentName}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      </div>
+    </>
+  );
+
   return (
     <div className="flex min-h-0 flex-1 flex-col min-[980px]:h-[calc(100dvh-3.5rem)]">
       {/* mobile: the rail as a chip scroller */}
@@ -924,11 +1124,13 @@ export function Workspace() {
         )}
       </div>
 
-      <div className="flex min-h-0 flex-1 min-[980px]:grid min-[980px]:grid-cols-[18rem_minmax(0,1fr)]">
-        {/* desktop rail: chat history first (what you came back for), then
-            the document scope it filters, then the upload that feeds it */}
+      {/* Desktop: three columns. Chats (left), the conversation (middle,
+          fills its track), documents over evidence (right). 980–1180px drops
+          the right column into an overlay panel. */}
+      <div className="flex min-h-0 flex-1 min-[980px]:grid min-[980px]:grid-cols-[15rem_minmax(0,1fr)] min-[1180px]:grid-cols-[15rem_minmax(0,1fr)_21rem]">
+        {/* Left rail: chats only */}
         <aside
-          aria-label="Documents and chats"
+          aria-label="Chats"
           className="hidden min-h-0 flex-col border-r border-rule min-[980px]:flex"
         >
           <div className="flex items-baseline justify-between gap-3 px-5 pt-5 pb-3">
@@ -944,9 +1146,7 @@ export function Workspace() {
 
           <nav
             aria-label="Chat history"
-            className={`shrink-0 border-b border-rule ${
-              showAllChats ? "max-h-[37%] overflow-y-auto" : ""
-            }`}
+            className="min-h-0 flex-1 overflow-y-auto"
           >
             {conversations.length === 0 ? (
               <p className="px-5 pb-4 text-sm leading-relaxed text-ink-faint">
@@ -979,108 +1179,20 @@ export function Workspace() {
               </div>
             )}
           </nav>
-
-          <div className="flex items-baseline justify-between gap-3 px-5 pt-4 pb-2">
-            <h2 className="type-meta !text-ink">Documents</h2>
-            <span className="type-meta" aria-live="polite">
-              {documents === null ? "loading" : documents.length}
-            </span>
-          </div>
-
-          <nav aria-label="Answer scope" className="min-h-0 flex-1 overflow-y-auto">
-            <RailRow
-              label="All documents"
-              active={selectedId === ALL}
-              onClick={() => select(ALL)}
-              meta={
-                documents === null
-                  ? ""
-                  : `${askable.length} indexed`
-              }
-            />
-            {documents?.map((document) => (
-              <RailRow
-                key={document.id}
-                label={document.name}
-                active={selectedId === document.id}
-                onClick={() => select(document.id)}
-                status={document.status}
-                meta={[
-                  document.pageCount !== null ? `${document.pageCount}p` : null,
-                  document.versionCount > 0 ? `v${document.versionCount}` : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-                actions={documentActions(document)}
-                confirm={confirmBar(document)}
-              />
-            ))}
-            {documents !== null && documents.length === 0 && (
-              <p className="px-5 py-4 text-sm leading-relaxed text-ink-faint">
-                No documents yet. Add a PDF below.
-              </p>
-            )}
-          </nav>
-
-          <div className="border-t border-rule p-4">
-            <label
-              onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={acceptDrop}
-              className={`flex cursor-pointer flex-col gap-2 rounded-sm border border-dashed px-3 py-3 transition-colors ${
-                dragOver
-                  ? "border-accent bg-accent-tint"
-                  : "border-rule-strong hover:border-ink"
-              }`}
-            >
-              <input
-                type="file"
-                accept="application/pdf,.pdf"
-                className="sr-only"
-                disabled={uploading}
-                onChange={pickFile}
-              />
-              <span className="flex items-center gap-2 font-serif text-[15px]">
-                {uploading ? <Spinner className="h-3.5 w-3.5" /> : <DocIcon />}
-                {uploading ? "Uploading…" : "Add document"}
-              </span>
-              <span className="type-meta">PDF · up to 15 MB</span>
-            </label>
-            {uploadError && (
-              <p role="alert" className="mt-2 text-sm text-danger">
-                {uploadError}
-              </p>
-            )}
-            {actionError && (
-              <p role="alert" className="mt-2 text-sm text-danger">
-                {actionError}
-              </p>
-            )}
-            {documentsError && (
-              <p role="alert" className="mt-2 text-sm text-danger">
-                {documentsError}{" "}
-                <button
-                  type="button"
-                  className="underline underline-offset-4"
-                  onClick={() => void loadDocuments()}
-                >
-                  Try again
-                </button>
-              </p>
-            )}
-          </div>
         </aside>
 
-        {/* chat pane */}
+        {/* Middle: the conversation, edge to edge inside its column */}
         <section
           aria-label="Chat"
           onDragOver={onDragOver}
           onDragLeave={onDragLeave}
           onDrop={acceptDrop}
-          className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${
+          className={`relative flex min-h-0 min-w-0 flex-col ${
             dragOver ? "outline outline-2 -outline-offset-4 outline-accent" : ""
           }`}
         >
           <div className="border-b border-rule">
-            <div className={`${COLUMN} flex min-h-14 items-center justify-between gap-4`}>
+            <div className={`${PANE} flex min-h-14 items-center justify-between gap-4`}>
             <div className="flex min-w-0 items-baseline gap-3">
               <h1 className="truncate font-serif text-[1.15rem] leading-tight">
                 {scopeLabel}
@@ -1102,28 +1214,27 @@ export function Workspace() {
                   New chat
                 </button>
               )}
-              {answerCitations.length > 0 && (
-                <button
-                  type="button"
-                  className="btn btn-quiet hidden text-xs min-[1080px]:inline-flex"
-                  aria-expanded={railOpen}
-                  aria-controls="evidence-rail"
-                  onClick={() => setRailOpen((open) => !open)}
-                >
-                  Sources · {answerCitations.length}
-                  <span aria-hidden className="font-mono text-[10px]">
-                    {railOpen ? "–" : "+"}
-                  </span>
-                </button>
-              )}
+              {/* Overlay trigger, 980–1180px only: the rail is not a column there */}
+              <button
+                ref={panelButtonRef}
+                type="button"
+                className="btn btn-quiet min-h-10 text-xs min-[980px]:inline-flex min-[1180px]:hidden"
+                aria-expanded={panelOpen}
+                aria-controls="documents-panel"
+                onClick={() => setPanelOpen((open) => !open)}
+              >
+                Documents
+                <span aria-hidden className="font-mono text-[10px]">
+                  {answerCitations.length > 0 ? `· ${answerCitations.length}` : "+"}
+                </span>
+              </button>
             </div>
             </div>
           </div>
 
-          <div className="flex min-h-0 flex-1">
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-              <div className="min-h-0 flex-1 overflow-y-auto">
-                <div className={`${COLUMN} py-8 sm:py-10`}>
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+              <div className={`${PANE} py-8 sm:py-10`}>
                   {documents === null ? (
                     <p className="type-meta flex items-center gap-2">
                       <Spinner className="h-3 w-3" />
@@ -1334,7 +1445,7 @@ export function Workspace() {
                                       key={`${citation.chunkId}-${citationIndex}`}
                                       citation={citation}
                                       index={citationIndex}
-                                      onOpen={() => setSelectedCitation(citation)}
+                                      onOpen={() => openCitation(citation)}
                                     />
                                   ))}
                                 </div>
@@ -1380,7 +1491,7 @@ export function Workspace() {
               {chatError && (
                 <p
                   role="alert"
-                  className={`${COLUMN} pb-2 text-sm text-danger`}
+                  className={`${PANE} pb-2 text-sm text-danger`}
                 >
                   {chatError}
                 </p>
@@ -1390,7 +1501,7 @@ export function Workspace() {
                 onSubmit={submit}
                 className="border-t border-ink bg-paper/95 pb-3 pt-3 backdrop-blur-sm"
               >
-                <div className={COLUMN}>
+                <div className={PANE}>
                   <label htmlFor="question" className="sr-only">
                     Your question
                   </label>
@@ -1431,38 +1542,63 @@ export function Workspace() {
                   </div>
                 </div>
               </form>
-            </div>
-
-            {railOpen && answerCitations.length > 0 && (
-              <aside
-                id="evidence-rail"
-                aria-label="Evidence"
-                className="hidden w-[16rem] shrink-0 overflow-y-auto border-l border-rule px-4 py-5 min-[1080px]:block"
-              >
-                <p className="type-meta">Evidence</p>
-                <ol className="mt-2">
-                  {answerCitations.map((citation, index) => (
-                    <li key={`${citation.chunkId}-${index}`}>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedCitation(citation)}
-                        className="flex w-full items-baseline gap-2 border-b border-rule py-2 text-left hover:bg-sunken/60"
-                      >
-                        <span className="font-mono text-[11px] tabular-nums text-accent">
-                          p.{citation.page}
-                        </span>
-                        <span className="min-w-0 flex-1 truncate font-serif text-sm">
-                          {citation.documentName}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ol>
-              </aside>
-            )}
           </div>
         </section>
+
+        {/* Right rail (≥1180px): documents above, evidence below, each
+            scrolling on its own. */}
+        <aside
+          id="right-rail"
+          aria-label="Documents and evidence"
+          className="hidden min-h-0 flex-col border-l border-rule min-[1180px]:flex"
+        >
+          {railDocuments}
+        </aside>
       </div>
+
+      {/* 980–1180px: the same rail as an overlay panel */}
+      {panelOpen && (
+        <div className="fixed inset-0 z-40 min-[980px]:block min-[1180px]:hidden">
+          <button
+            type="button"
+            aria-label="Close documents panel"
+            tabIndex={-1}
+            onClick={closePanel}
+            className="absolute inset-0 h-full w-full cursor-default bg-ink/25"
+          />
+          <aside
+            id="documents-panel"
+            ref={panelRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="documents-panel-heading"
+            className="absolute inset-y-0 right-0 flex w-full max-w-[22rem] flex-col border-l border-ink bg-surface"
+          >
+            <div className="flex items-center justify-between border-b border-rule px-5 py-3">
+              <h2 id="documents-panel-heading" className="type-meta !text-ink">
+                Documents and sources
+              </h2>
+              <button
+                type="button"
+                className="btn btn-quiet min-h-10 min-w-10 px-2 py-1"
+                onClick={closePanel}
+                aria-label="Close documents panel"
+              >
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="h-4 w-4">
+                  <path
+                    d="m6 6 12 12M18 6 6 18"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <span className="text-xs">Esc</span>
+              </button>
+            </div>
+            {railDocuments}
+          </aside>
+        </div>
+      )}
 
       {selectedCitation && (
         <CitationDrawer citation={selectedCitation} onClose={closeCitation} />
