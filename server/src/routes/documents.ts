@@ -8,6 +8,7 @@ import { requireAuth, userOf } from "../auth.js";
 import { saveUpload, removeUpload } from "../storage.js";
 import { ingestVersion } from "../ingest/pipeline.js";
 import { HttpError } from "../http.js";
+import { rateLimit } from "../ratelimit.js";
 
 export const documentsRouter = Router();
 documentsRouter.use(requireAuth);
@@ -87,12 +88,24 @@ function assertPdf(file: Express.Multer.File | undefined): string | null {
   return null;
 }
 
+const UPLOAD_LIMIT = 20;
+const UPLOAD_WINDOW_MS = 60_000;
+
+function guardUpload(userId: string, res: import("express").Response): boolean {
+  const result = rateLimit(`upload:${userId}`, UPLOAD_LIMIT, UPLOAD_WINDOW_MS);
+  if (result.allowed) return true;
+  res.setHeader("Retry-After", String(Math.ceil(result.retryAfterMs / 1000)));
+  res.status(429).json({ error: "Too many uploads. Wait a minute and try again." });
+  return false;
+}
+
 function startIngest(versionId: string): void {
   void ingestVersion(versionId).catch((err) => console.error("[ingest] failed", versionId, err));
 }
 
 documentsRouter.post("/", upload.single("file"), async (req, res) => {
   const user = userOf(req);
+  if (!guardUpload(user.id, res)) return;
   const file = req.file;
   const invalid = assertPdf(file);
   if (invalid || !file) {
@@ -127,6 +140,7 @@ documentsRouter.post("/", upload.single("file"), async (req, res) => {
 
 documentsRouter.post("/:id/versions", upload.single("file"), async (req, res) => {
   const user = userOf(req);
+  if (!guardUpload(user.id, res)) return;
   const file = req.file;
   const invalid = assertPdf(file);
   if (invalid || !file) {

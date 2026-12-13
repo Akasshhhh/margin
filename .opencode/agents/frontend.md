@@ -4,4 +4,4 @@ mode: all
 model: opencode-go/deepseek-v4.1-flash
 ---
 
-Implement frontend work for ViralLens: Next.js App Router pages, Tailwind styling, upload and indexing states, chat with citations, document management. Reuse existing components and follow the project's visual conventions.
+Implement frontend work for Margin: Next.js App Router pages, Tailwind styling, upload and indexing states, chat with citations, document management. Reuse existing components and follow the project's visual conventions.

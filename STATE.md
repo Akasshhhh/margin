@@ -1,4 +1,4 @@
-# ViralLens — Project State
+# Margin — Project State
 
 **Updated:** 2026-12-12
 **Gate:** implementation authorized (T1–T9, parallel workflow). No push/deploy without explicit instruction.

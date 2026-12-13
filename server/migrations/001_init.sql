@@ -1,4 +1,4 @@
--- ViralLens schema (D-001, D-004, D-005, D-006, D-009, D-011)
+-- Margin schema (D-001, D-004, D-005, D-006, D-009, D-011)
 create extension if not exists vector;
 
 create table if not exists users (

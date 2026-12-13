@@ -19,6 +19,7 @@ Classes: **EXPLICIT** = stated in the brief · **IMPLIED** = required to reliabl
 | R12 | Runnable (URL or one command) | EXPLICIT | Fresh clone + env + one command | `npm run dev` from clean clone works | ops | P0 | DONE |
 | R13 | README | EXPLICIT | Run, how it works, decisions/trade-offs, omissions, risks | Sections present and accurate | docs | P0 | DONE |
 | R14 | AI setup + one mistake caught | EXPLICIT | Prompts/rules committed; concrete AI error + detection | Files present; README names a real incident | docs | P0 | DONE |
+| R12a | Conversations addressable by URL | IMPLIED | `/` new chat, `/c/<id>` stored, refresh and Back/Forward work | `/c/<id>` restores messages and scope | routing | P1 | DONE |
 | R15 | Demo video | EXPLICIT | Short demo + one defended decision | Video recorded and linked | docs | P0 | NOT_STARTED |
 | R16 | Commit history | EXPLICIT | Incremental commits | `git log` shows staged progress | ops | P0 | DONE |
 | R17 | Secrets out of repo | EXPLICIT | No keys in tracked files or history | Secret scan clean; `.env.example` only | security | P0 | DONE |

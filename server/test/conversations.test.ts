@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { query, closePool } from "../src/db.js";
+import { resetRateLimits } from "../src/ratelimit.js";
 
 process.env.RAG_READY_WAIT_MS = "50";
 const { app } = await import("../src/app.js");
@@ -20,6 +21,10 @@ async function api(path: string, init: RequestInit = {}) {
   if (session) cookie = session.split(";")[0];
   return res;
 }
+
+test.before(() => {
+  resetRateLimits();
+});
 
 test.after(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));

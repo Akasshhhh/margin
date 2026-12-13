@@ -65,6 +65,13 @@ export type ConversationSummary = {
   messageCount: number;
 };
 
+export type ConversationDetail = {
+  id: string;
+  documentId: string | null;
+  scope: "all" | "document";
+  createdAt: string;
+};
+
 export type MessageRow = {
   id: string;
   role: "user" | "assistant";

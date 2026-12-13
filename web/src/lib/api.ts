@@ -3,6 +3,7 @@ import type {
   AuthUser,
   ChatRequest,
   ChatResponse,
+  ConversationDetail,
   ConversationSummary,
   DocumentSummary,
   MessageRow,
@@ -120,7 +121,7 @@ export const api = {
     request<{ conversations: ConversationSummary[] }>("/api/conversations"),
 
   getConversation: (conversationId: string) =>
-    request<{ messages: MessageRow[] }>(
+    request<{ conversation: ConversationDetail; messages: MessageRow[] }>(
       `/api/conversations/${encodeURIComponent(conversationId)}`,
     ),
 };

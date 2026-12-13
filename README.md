@@ -1,4 +1,4 @@
-# ViralLens — Chat With Your Documents
+# Margin — Chat With Your Documents
 
 Upload your own PDFs and ask questions in plain language. Every answer is grounded in retrieved passages and cites the document, page and exact stored excerpt. Documents are private per account, replacements never answer from the old version, and deletion really deletes.
 
@@ -26,7 +26,9 @@ The Next app rewrites `/api/*` to Express, so the session cookie stays same-orig
 
 ## How it works
 
-The UI is a single workspace: a document rail on the left, the chat on the right, a citation rail for the current answer. Uploading a PDF from the rail, the first-run dropzone or the chat pane selects it automatically and focuses the composer as soon as indexing finishes. `/chat` redirects to `/`.
+The UI is a three-column workspace: chats on the left, the conversation in the middle, documents and evidence on the right. Uploading a PDF from the documents rail or the first-run dropzone selects it automatically and focuses the composer as soon as indexing finishes.
+
+**Every conversation has an address.** `/` is a new chat; `/c/<id>` is a stored one. Refreshing restores the thread and its document scope, Back/Forward move between chats, and a link can be shared with another signed-in user. `/chat` redirects to `/`.
 
 1. **Signup/login** — email + password. Passwords use `scrypt` with a per-user salt. Sessions are random 32-byte tokens, stored **hashed**, sent as an httpOnly `SameSite=Lax` cookie.
 2. **Upload** — the PDF is written to private disk under `server/uploads/` with a generated name. A version row is created as `processing`.
@@ -48,6 +50,8 @@ The UI is a single workspace: a document rail on the left, the chat on the right
 | Real deletion | Queue rows and the DB cascade share one transaction, the worker refuses to unlink a path a live version still references, derived assistant messages are removed, and a second delete is idempotent |
 | No wedged documents | A version left `processing` by a crash is marked failed at startup, and `POST /api/documents/:id/retry` re-runs ingestion |
 | Update in progress is visible | When a scoped document is mid-reindex, chat answers `status: "indexing"` (nothing persisted); the UI shows it and resends the question once the document is ready |
+| Abuse limits | Fixed-window limits per IP on signup/login (20/min) and per user on chat (30/min) and uploads (20/min), returning 429 with `Retry-After` |
+| Shareable conversations | `/c/<id>` is the source of truth on load; the URL updates when a conversation is created or opened |
 
 ## Decisions and trade-offs
 

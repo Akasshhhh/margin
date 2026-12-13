@@ -3,6 +3,7 @@ import { query, withTransaction } from "../db.js";
 import { env } from "../env.js";
 import { requireAuth, userOf } from "../auth.js";
 import { sanitizeText } from "../text.js";
+import { rateLimit } from "../ratelimit.js";
 import { answerQuestion, REFUSAL } from "../rag/answer.js";
 import { rewriteQuestion } from "../rag/rewrite.js";
 import type { Citation, PendingDocument } from "../../../shared/types.js";
@@ -99,8 +100,18 @@ async function waitForReady(userId: string, documentId: string, budgetMs: number
   return false;
 }
 
+const CHAT_LIMIT = 30;
+const CHAT_WINDOW_MS = 60_000;
+
 chatRouter.post("/", async (req, res) => {
   const user = userOf(req);
+
+  const limit = rateLimit(`chat:${user.id}`, CHAT_LIMIT, CHAT_WINDOW_MS);
+  if (!limit.allowed) {
+    res.setHeader("Retry-After", String(Math.ceil(limit.retryAfterMs / 1000)));
+    res.status(429).json({ error: "That's a lot of questions. Wait a minute and try again." });
+    return;
+  }
   const question = sanitizeText(String(req.body?.question ?? "")).trim();
   const documentId = req.body?.documentId ? String(req.body.documentId) : null;
   const conversationIdInput = req.body?.conversationId ? String(req.body.conversationId) : null;
@@ -353,7 +364,17 @@ conversationsRouter.get("/:id", async (req, res) => {
       where m.conversation_id = $1`,
     [req.params.id],
   );
+  const meta = await query<{ document_id: string | null; scope: string; created_at: Date }>(
+    "select document_id, scope, created_at from conversations where id = $1",
+    [req.params.id],
+  );
   res.json({
+    conversation: {
+      id: req.params.id,
+      documentId: meta.rows[0]?.document_id ?? null,
+      scope: meta.rows[0]?.scope === "document" ? "document" : "all",
+      createdAt: (meta.rows[0]?.created_at ?? new Date()).toISOString(),
+    },
     messages: messages.rows.map((m) => ({
       id: m.id,
       role: m.role,

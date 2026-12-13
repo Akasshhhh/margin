@@ -136,3 +136,19 @@ Only user-approved decisions. Do not add entries without explicit approval.
 **Decision:** A message that is filler or contains no alphanumeric word ("yurr", "hmm", "ok") returns a clarification instead of going through rewrite, retrieval and the model.
 **Reason:** The follow-up rewriter resolved "yurr" into an employer query and produced a confident, grounded-looking answer — correct evidence, wrong conversational act.
 **Consequences:** No model call and no retrieval for those messages; "CGPA?" and other short real questions are unaffected because they contain a content word.
+
+## D-018 · Conversations are addressable by URL
+
+**Date:** 2026-12-13
+**Decision:** `/` is a new chat; `/c/<id>` is a stored conversation. Loading the route fetches the conversation and restores its document scope. Creating a conversation updates the URL with `history.replaceState` (no remount); opening one uses `pushState`; `popstate` reloads or resets. `/chat` redirects to `/`.
+**Reason:** Every URL was `/`, so refresh lost the open thread, Back left the app, and a chat could not be shared or bookmarked. The API already persists conversations and enforces ownership.
+**Alternatives considered:** hash routing (works, but not shareable through the server and hostile to SSR later); keeping state-only (simplest, worst usability).
+**Consequences:** A direct visit to a foreign or deleted id shows "That conversation no longer exists" and returns to `/`; the API returns 404 without revealing whether it existed.
+
+## D-019 · In-process rate limits
+
+**Date:** 2026-12-13
+**Decision:** Fixed-window limiter in the API process: 20 auth attempts per minute per IP, 30 chat requests per minute per user, 20 uploads per minute per user. Exceeding returns 429 with `Retry-After`.
+**Reason:** Login brute force and runaway model cost were open on a public deployment.
+**Alternatives considered:** `express-rate-limit` (a dependency for ~30 lines); a Redis-backed limiter (unnecessary for one instance).
+**Consequences:** Limits are per-instance and reset on restart. A multi-instance deployment needs a shared store; noted as the upgrade path.

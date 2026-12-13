@@ -1,7 +1,7 @@
 services:
   db:
     image: pgvector/pgvector:pg16
-    container_name: virallens-db
+    container_name: margin-db
     environment:
       POSTGRES_USER: viral
       POSTGRES_PASSWORD: viral

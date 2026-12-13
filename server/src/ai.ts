@@ -13,7 +13,7 @@ async function once<T>(path: string, body: unknown, timeoutMs: number): Promise<
         Authorization: `Bearer ${env.openrouterKey}`,
         "Content-Type": "application/json",
         "HTTP-Referer": env.webOrigin,
-        "X-Title": "ViralLens",
+        "X-Title": "Margin",
       },
       body: JSON.stringify(body),
       signal: controller.signal,

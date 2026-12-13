@@ -12,11 +12,26 @@ import {
   verifyPassword,
 } from "../auth.js";
 
+import { rateLimit } from "../ratelimit.js";
+
 export const authRouter = Router();
+
+const AUTH_LIMIT = 20;
+const AUTH_WINDOW_MS = 60_000;
+
+/** Cheap first line of defence against credential stuffing. */
+function guardAuth(req: import("express").Request, res: import("express").Response): boolean {
+  const result = rateLimit(`auth:${req.ip ?? "unknown"}`, AUTH_LIMIT, AUTH_WINDOW_MS);
+  if (result.allowed) return true;
+  res.setHeader("Retry-After", String(Math.ceil(result.retryAfterMs / 1000)));
+  res.status(429).json({ error: "Too many attempts. Wait a minute and try again." });
+  return false;
+}
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 authRouter.post("/signup", async (req, res) => {
+  if (!guardAuth(req, res)) return;
   const email = String(req.body?.email ?? "").trim().toLowerCase();
   const password = String(req.body?.password ?? "");
   if (!EMAIL.test(email) || email.length > 254) {
@@ -47,6 +62,7 @@ authRouter.post("/signup", async (req, res) => {
 });
 
 authRouter.post("/login", async (req, res) => {
+  if (!guardAuth(req, res)) return;
   const email = String(req.body?.email ?? "").trim().toLowerCase();
   const password = String(req.body?.password ?? "");
   const found = await query<{ id: string; email: string; password_hash: string }>(

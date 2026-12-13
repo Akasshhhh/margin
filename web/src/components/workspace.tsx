@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  ApiError,
   api,
   errorMessage,
   isUnauthorized,
@@ -402,6 +403,16 @@ export function Workspace() {
     return () => clearInterval(timer);
   }, [anyProcessing, loadDocuments]);
 
+  // The URL names the conversation: a new thread becomes /c/<id> as soon as
+  // the server assigns one, without a navigation that would remount the app.
+  useEffect(() => {
+    if (!conversationId) return;
+    const target = `/c/${conversationId}`;
+    if (window.location.pathname !== target) {
+      window.history.replaceState({ path: target }, "", target);
+    }
+  }, [conversationId]);
+
   useEffect(() => {
     if (messages.length === 0 && !pending) return;
     // Instant, not smooth: opening a saved conversation must land on the newest
@@ -498,53 +509,85 @@ export function Workspace() {
     resetConversation();
     setSelectedId(id);
     setQuestion("");
+    applyUrl("/", "replace");
     inputRef.current?.focus();
   }
 
   function newChat() {
     resetConversation();
     setQuestion("");
+    applyUrl("/", "push");
     inputRef.current?.focus();
   }
 
-  /** Open a stored conversation and restore its scope. */
-  async function openConversation(summary: ConversationSummary) {
-    if (conversationId === summary.id) return;
-    resetConversation();
-    setSelectedId(summary.documentId ?? ALL);
-    setQuestion("");
-    setLoadingConversation(true);
-    try {
-      const response = await api.getConversation(summary.id);
-      setConversationId(summary.id);
-      setMessages(
-        response.messages.map((message): Turn =>
-          message.role === "assistant"
-            ? {
-                role: "assistant",
-                answered: {
-                  status: "answered",
-                  conversationId: summary.id,
-                  answer: message.content,
-                  citations: message.citations,
-                  refused: message.citations.length === 0,
-                },
-              }
-            : { role: "user", content: message.content },
-        ),
-      );
-      if (response.messages.some((m) => m.citations.length > 0)) setPanelOpen(true);
-      inputRef.current?.focus();
-    } catch (err) {
-      if (isUnauthorized(err)) {
-        window.location.replace("/login");
-        return;
-      }
-      setChatError(errorMessage(err));
-    } finally {
-      setLoadingConversation(false);
-    }
+  function applyUrl(path: string, mode: "push" | "replace" = "push"): void {
+    if (typeof window === "undefined") return;
+    if (window.location.pathname === path) return;
+    if (mode === "push") window.history.pushState({ path }, "", path);
+    else window.history.replaceState({ path }, "", path);
   }
+
+  /** Open a stored conversation from its id: messages, scope and URL. */
+  async function loadConversation(id: string, opts: { push?: boolean } = {}): Promise<void> {
+      resetConversation();
+      setQuestion("");
+      setLoadingConversation(true);
+      try {
+        const response = await api.getConversation(id);
+        setSelectedId(response.conversation.documentId ?? ALL);
+        setConversationId(id);
+        setMessages(
+          response.messages.map((message): Turn =>
+            message.role === "assistant"
+              ? {
+                  role: "assistant",
+                  answered: {
+                    status: "answered",
+                    conversationId: id,
+                    answer: message.content,
+                    citations: message.citations,
+                    refused: message.citations.length === 0,
+                  },
+                }
+              : { role: "user", content: message.content },
+          ),
+        );
+        if (response.messages.some((m) => m.citations.length > 0)) setPanelOpen(true);
+        applyUrl(`/c/${id}`, opts.push ? "push" : "replace");
+        inputRef.current?.focus();
+      } catch (err) {
+        if (isUnauthorized(err)) {
+          window.location.replace("/login");
+          return;
+        }
+        if (err instanceof ApiError && err.status === 404) {
+          setChatError("That conversation no longer exists.");
+          applyUrl("/", "replace");
+          return;
+        }
+        setChatError(errorMessage(err));
+      } finally {
+        setLoadingConversation(false);
+      }
+  }
+
+  // Direct visit to /c/<id>, and Back/Forward between chats.
+  useEffect(() => {
+    const read = () => {
+      const match = window.location.pathname.match(/^\/c\/([^/]+)$/);
+      return match ? decodeURIComponent(match[1]) : null;
+    };
+    const initial = read();
+    if (initial) queueMicrotask(() => void loadConversation(initial));
+    const onPop = () => {
+      const id = read();
+      if (id) void loadConversation(id);
+      else resetConversation();
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function uploadFile(file: File) {
     if (uploading) return;
@@ -1053,7 +1096,7 @@ export function Workspace() {
                   count={conversation.messageCount}
                   active={conversationId === conversation.id}
                   disabled={loadingConversation}
-                  onClick={() => void openConversation(conversation)}
+                  onClick={() => void loadConversation(conversation.id, { push: true })}
                 />
               ))}
               {conversations.length > 5 && (
@@ -1162,7 +1205,7 @@ export function Workspace() {
                   count={conversation.messageCount}
                   active={conversationId === conversation.id}
                   disabled={loadingConversation}
-                  onClick={() => void openConversation(conversation)}
+                  onClick={() => void loadConversation(conversation.id, { push: true })}
                 />
               ))
             )}

@@ -3,6 +3,7 @@ import test from "node:test";
 import{ randomUUID } from "node:crypto";
 import { app } from "../src/app.js";
 import { closePool } from "../src/db.js";
+import { resetRateLimits } from "../src/ratelimit.js";
 
 const server = app.listen(0);
 const port = (server.address() as { port: number }).port;
@@ -13,6 +14,10 @@ function cookieFrom(res: Response): string {
   const session = raw.find((c) => c.startsWith("vl_session="));
   return session ? session.split(";")[0] : "";
 }
+
+test.before(() => {
+  resetRateLimits();
+});
 
 test.after(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
