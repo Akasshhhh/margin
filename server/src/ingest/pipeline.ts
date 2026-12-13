@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { embedTexts } from "../ai.js";
 import { query, withTransaction } from "../db.js";
 import { env } from "../env.js";
+import { sanitizeText } from "../text.js";
 import { chunkPages } from "./chunk.js";
 import { extractPages } from "./extract.js";
 
@@ -131,7 +132,7 @@ export async function ingestVersion(versionId: string): Promise<void> {
             versionId,
             chunk.page,
             ord,
-            chunk.content,
+            sanitizeText(chunk.content),
             chunk.contentType,
             chunk.bbox ? JSON.stringify(chunk.bbox) : null,
             chunk.startOffset,
@@ -148,7 +149,7 @@ export async function ingestVersion(versionId: string): Promise<void> {
         `update document_versions
             set status = 'ready', page_count = $2, extraction_warnings = $3::jsonb, error = null
           where id = $1 and status = 'processing'`,
-        [versionId, pageCount, JSON.stringify(warnings)],
+        [versionId, pageCount, JSON.stringify(warnings.map(sanitizeText))],
       );
       if (!marked.rowCount) {
         throw new Error("Version was superseded or removed while indexing");

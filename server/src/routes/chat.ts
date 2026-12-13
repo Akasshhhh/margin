@@ -2,6 +2,7 @@ import { Router } from "express";
 import { query, withTransaction } from "../db.js";
 import { env } from "../env.js";
 import { requireAuth, userOf } from "../auth.js";
+import { sanitizeText } from "../text.js";
 import { answerQuestion, REFUSAL } from "../rag/answer.js";
 import { rewriteQuestion } from "../rag/rewrite.js";
 import type { Citation, PendingDocument } from "../../../shared/types.js";
@@ -95,7 +96,7 @@ async function waitForReady(userId: string, documentId: string, budgetMs: number
 
 chatRouter.post("/", async (req, res) => {
   const user = userOf(req);
-  const question = String(req.body?.question ?? "").trim();
+  const question = sanitizeText(String(req.body?.question ?? "")).trim();
   const documentId = req.body?.documentId ? String(req.body.documentId) : null;
   const conversationIdInput = req.body?.conversationId ? String(req.body.conversationId) : null;
 

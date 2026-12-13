@@ -1,4 +1,5 @@
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { sanitizeText } from "../text.js";
 
 export type BBox = [number, number, number, number]; // x0, y0, x1, y1 in PDF points
 
@@ -51,7 +52,7 @@ export async function extractPages(buffer: Buffer, maxPages?: number): Promise<E
         if (!("str" in raw) || !raw.str.trim()) continue;
         const transform = raw.transform as number[];
         items.push({
-          str: raw.str,
+          str: sanitizeText(raw.str),
           x: transform[4],
           y: transform[5],
           width: raw.width,
