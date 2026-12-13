@@ -6,6 +6,15 @@ Built and tested end to end: **59 tests**, a 19-check smoke suite against the re
 
 ---
 
+![Margin workspace](docs/screenshots/02-grounded-answer.png)
+
+*A grounded answer with its source on page 2, and the evidence rail on the right.*
+
+| | |
+|---|---|
+| ![Empty workspace](docs/screenshots/01-empty-workspace.png) **First run** — one dropzone, three example questions. | ![Citation panel](docs/screenshots/03-citation-panel.png) **The evidence** — the stored excerpt, not a paraphrase. |
+| ![Refusal](docs/screenshots/04-refusal.png) **A miss is explicit** — no invented answer, no citation. | ![Mobile](docs/screenshots/05-mobile.png) **Phone layout** — chips, thread and composer. |
+
 ## Why
 
 Contracts, policies, manuals and reports hold the information people actually need, and finding one answer means reading through all of them. Generic chat assistants answer from general knowledge; that is the wrong tool when the answer has to be traceable.
