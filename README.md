@@ -1,117 +1,137 @@
-# Margin — Chat With Your Documents
+# Margin
 
-Upload your own PDFs and ask questions in plain language. Every answer is grounded in retrieved passages and cites the document, page and exact stored excerpt. Documents are private per account, replacements never answer from the old version, and deletion really deletes.
+A private workspace for your documents. Upload PDFs, ask questions in plain language, and get answers that point to the page they came from — with the exact stored excerpt, not a paraphrase.
 
-## Run it
+Built and tested end to end: **59 tests**, a 19-check smoke suite against the real API, and a browser pass at four viewport widths.
 
-Prerequisites: Node 20+, Docker running.
+---
+
+## Why
+
+Contracts, policies, manuals and reports hold the information people actually need, and finding one answer means reading through all of them. Generic chat assistants answer from general knowledge; that is the wrong tool when the answer has to be traceable.
+
+Margin answers only from the documents you uploaded, refuses when the evidence isn't there, and shows its work: document, page, and the sentence it relied on.
+
+## What it does
+
+- **Accounts and private libraries** — scrypt password hashing, opaque session tokens stored hashed, httpOnly cookies, server-side revocation.
+- **PDF ingestion with layout awareness** — per-page extraction with coordinates, prose and table blocks, page numbers and offsets on every chunk.
+- **Hybrid retrieval** — dense vectors fused with Postgres full-text search, so an exact figure, email or phone number is found as reliably as a conceptual question.
+- **Server-validated citations** — the model returns only chunk IDs; the server resolves page and quote from the database and drops anything it didn't retrieve.
+- **Versioned documents** — a replacement never answers from the superseded content, and a failed update is visible and retryable.
+- **Deletion that deletes** — database rows, derived messages, embeddings and files, with a durable cleanup queue.
+- **Addressable conversations** — every chat has a URL; refresh, back/forward and sharing work.
+- **A three-column workspace** — chats, conversation, and documents plus evidence, built to be used all day rather than demoed once.
+
+## Try it
+
+Prerequisites: Node 20+, Docker.
 
 ```bash
-cp server/.env.example server/.env   # add your OPENROUTER_API_KEY
+cp server/.env.example server/.env      # add OPENROUTER_API_KEY
 npm --prefix server install
 npm --prefix web install
 npm run dev
 ```
 
-Open http://localhost:3001. `npm run dev` starts Postgres (Docker), waits for its healthcheck, applies migrations, then starts the API (`:4001`) and the web app (`:3001`).
+Open <http://localhost:3001>. One command starts Postgres, waits for its healthcheck, applies migrations, then runs the API on `:4001` and the web app on `:3001`.
 
-## Stack
+A five-minute tour:
 
-- Next.js (App Router) + Tailwind CSS — `web/`
-- Express + TypeScript — `server/`
-- PostgreSQL 16 + pgvector — Docker, named volume
-- OpenRouter: `openai/text-embedding-3-small` (1536-d) for embeddings, `openai/gpt-4.1-mini` for answers
+1. Sign up, then drag `fixtures/table.pdf` onto the dropzone. It selects itself and focuses the composer when indexing finishes.
+2. Ask *"What does Enterprise Plus cost per month?"* — `499 USD`, cited to page 2.
+3. Ask something the document doesn't contain — the refusal is explicit, with no invented citation.
+4. Upload a revised version of the same file; the answer changes and the old content is unreachable.
+5. Delete the document; asking again returns nothing.
+6. Sign up as a second user — the first user's documents and IDs are invisible.
 
-The Next app rewrites `/api/*` to Express, so the session cookie stays same-origin.
+## Architecture
 
-## How it works
+```
+Browser ── Next.js 16 (App Router, Tailwind) ──► Express 5 (TypeScript)
+                                                     │
+                                    ┌────────────────┼─────────────────┐
+                                    ▼                ▼                 ▼
+                              PostgreSQL 16      private disk      OpenRouter
+                              + pgvector         server/uploads    embeddings + chat
+```
 
-The UI is a three-column workspace: chats on the left, the conversation in the middle, documents and evidence on the right. Uploading a PDF from the documents rail or the first-run dropzone selects it automatically and focuses the composer as soon as indexing finishes.
+- The Next app rewrites `/api/*` to Express, so the session cookie stays same-origin.
+- `web/` UI, `server/` API and ingestion, `shared/` the API contract.
+- Models: `openai/text-embedding-3-small` (1536-d) and `openai/gpt-4.1-mini`, both configurable by env so either can change independently.
 
-**Every conversation has an address.** `/` is a new chat; `/c/<id>` is a stored one. Refreshing restores the thread and its document scope, Back/Forward move between chats, and a link can be shared with another signed-in user. `/chat` redirects to `/`.
+**Ingestion** — PDF.js reads text items page by page with coordinates. Lines are rebuilt by y-position and table rows by column gaps; bullets and wrapped prose are kept out of the table path. Prose splits at headings into ~1,200-character chunks; table chunks repeat their header and never split a row. Every chunk keeps its page, offsets and type.
 
-1. **Signup/login** — email + password. Passwords use `scrypt` with a per-user salt. Sessions are random 32-byte tokens, stored **hashed**, sent as an httpOnly `SameSite=Lax` cookie.
-2. **Upload** — the PDF is written to private disk under `server/uploads/` with a generated name. A version row is created as `processing`.
-3. **Extract** — PDF.js reads text items page by page with coordinates. Lines are rebuilt by y-position; table rows by column gaps. Every table chunk carries its table heading, so a numeric question is matched to the right table (for example income tax vs the Earned Income Credit table). Every chunk keeps its page, offsets and a content type (`prose`/`table`).
-4. **Chunk + embed** — ~700 tokens with 15% overlap, never crossing pages. Table chunks repeat their header row and never split a row. Embeddings are stored in `chunks.embedding vector(1536)`.
-5. **Ask** — follow-ups are rewritten into standalone queries, then retrieval runs two arms: vector similarity (OpenRouter embeddings, same model as ingestion) and Postgres full-text search for exact tokens like figures, emails and phone numbers. The arms are fused by reciprocal rank, capped per document, and answered from the excerpts. The prompt always carries the authoritative document list.
-6. **Citations** — the model may only return `chunk_id`s. The server checks each ID was in that request's retrieved set, belongs to you and to the active version, then resolves page and quote from the database. Model-written pages or quotes are ignored.
+**Answering** — follow-ups are rewritten into standalone queries from the conversation, then two retrieval arms run: vector similarity and full-text search, fused by reciprocal rank and capped per document. The model sees numbered excerpts plus the authoritative document list, and may only return chunk IDs.
 
-## Guarantees and how they are tested
+## Design guarantees
 
-| Guarantee | Mechanism |
+| Guarantee | How it holds |
 |---|---|
-| Tenant isolation | `user_id` in every document/chunk/conversation/citation query; ownership miss returns 404 |
-| No stale versions | `documents.active_version_id` is the only retrieval gate; replacement nulls it and re-activates only after successful indexing |
-| Visible failure | A failed replacement leaves the document inactive with `status=failed` and a retry path; it never answers from the superseded version |
-| Conversational turns stay conversational | Greetings and filler return `kind: "clarify"` with no retrieval and no citations; only a genuine miss renders the "not found" state |
-| Grounded answers | A low similarity floor plus "no lexical match" refuses before the model is called; an answer without a resolved citation is refused as well |
-| Citations point at the right evidence | The quoted excerpt is the sentence in the chunk that matches the answer, not the chunk's first 280 characters |
-| Prompt injection | Excerpts are delimited and labelled untrusted; the answer path has no tools; citations are validated server-side |
-| Real deletion | Queue rows and the DB cascade share one transaction, the worker refuses to unlink a path a live version still references, derived assistant messages are removed, and a second delete is idempotent |
+| Tenant isolation | `user_id` in every document, chunk, conversation and citation query; an ownership miss is a 404, never a 403 |
+| No stale versions | `documents.active_version_id` is the only retrieval gate; replacement clears it and re-activates only after successful indexing, behind a generation guard |
+| Grounded answers | A similarity floor plus "no lexical match" refuses before the model is called; an answer without a resolved citation is refused |
+| Citations are real | The model returns IDs only; the server checks each was retrieved, owned, and on the active version, then reads page and quote from the database |
+| Quotes match the claim | The excerpt shown is the sentence that overlaps the answer, not the first 280 characters of the chunk |
+| Prompt injection | Retrieved text is delimited and labelled untrusted; the answer path has no tools; citations are validated server-side |
+| Deletion is complete | Queue rows and the database cascade share one transaction; the worker refuses to unlink a path a live version references; derived assistant messages are removed |
 | No wedged documents | A version left `processing` by a crash is marked failed at startup, and `POST /api/documents/:id/retry` re-runs ingestion |
-| Update in progress is visible | When a scoped document is mid-reindex, chat answers `status: "indexing"` (nothing persisted); the UI shows it and resends the question once the document is ready |
-| Abuse limits | Fixed-window limits per IP on signup/login (20/min) and per user on chat (30/min) and uploads (20/min), returning 429 with `Retry-After` |
-| Shareable conversations | `/c/<id>` is the source of truth on load; the URL updates when a conversation is created or opened |
+| Update in progress is honest | A scoped question during reindex returns `status: "indexing"` and is answered once the document is ready — never from the old version |
+| Abuse limits | Fixed-window per-IP auth limits (20/min) and per-user chat (30/min) and upload (20/min) limits, returning 429 with `Retry-After` |
 
-## Decisions and trade-offs
+## Engineering decisions
 
-- **Postgres + pgvector in one container.** Real relational isolation and vector search in one store, reproducible for a reviewer. No ANN index yet: sequential cosine search is fine at this scale and was deliberately deferred.
-- **OpenRouter for both models.** One credential instead of two accounts. Exact model IDs live in env (`EMBEDDING_MODEL`, `CHAT_MODEL`) so either can change independently.
-- **Section-aware prose chunks.** Prose splits at headings into ~1,200-character chunks (measured: better top-1 retrieval than fixed 2,800); tables stay row-based. Older versions are retired on activation — metadata kept, chunks and files removed.
-- **Immediate invalidation on replacement.** The document stops answering while a new version indexes, which is the price of never answering from stale content. That window is now explicit in the UI (`status: "indexing"`) instead of looking like "no answer found", and a failed update is shown with a retry action rather than silently reverting.
-- **Custom sessions over NextAuth.** Fewer dependencies, server-side revocation, ~30 lines of code.
-- **pdfjs-dist over a hosted parser.** Table values need coordinates. A hosted parser would improve tables but adds cost, latency and another data processor.
-- **No streaming.** The response shape is ready for SSE; the MVP favours a smaller failure surface.
+- **Postgres + pgvector in one store.** Relational isolation and vector search without a second service. Sequential scan over a few thousand chunks is milliseconds; an ANN index is deferred until the library size justifies it.
+- **Section-aware chunking, chosen by measurement.** A comparison harness (`server/scripts/eval-chunking.mts`) scored top-1 retrieval at 13/15 with fixed 2,800-character chunks and 14/15 at ~1,200 with heading splits, with no regression on documents that have no headings.
+- **Immediate invalidation on replacement.** The document stops answering while a new version indexes. That is the price of never answering from stale content — and the window is now explicit in the UI instead of looking like "no answer found".
+- **Custom sessions over an auth framework.** About thirty lines, fully revocable, no dependency.
+- **PDF.js over a hosted parser.** Table values need coordinates; a hosted parser would improve tables but adds cost, latency and another data processor.
+- **Hybrid retrieval rather than a bigger model.** Short lexical lookups (a phone number, an exact figure) score poorly against long chunks; a full-text arm fixes that at the retrieval layer.
+- **No streaming.** The response shape leaves room for SSE; the first version favours a smaller failure surface.
 
-## What I chose not to build
+## Deliberate omissions
 
-- OCR for scanned PDFs (detected and refused with a warning, never claimed as supported)
-- DOCX/TXT, sharing/orgs, password reset, email verification
-- Streaming answers, reranking, ANN indexes
-- Background job queue: indexing runs in-process after upload
+OCR for scanned PDFs (detected and reported, never faked) · DOCX/TXT · organisations and sharing · password reset and email verification · streaming · reranking · ANN indexes · a background job queue (ingestion runs in-process).
 
-## Limitations
+## Known limits
 
-- Table reconstruction is heuristic. It handles clean ruled/aligned tables; merged cells and nested tables can degrade.
+- Table reconstruction is heuristic: clean ruled tables work, merged cells and nested tables can degrade.
 - Scanned pages are flagged, not read.
-- One process handles ingestion; a crash mid-index leaves `failed`, which is visible and retryable.
+- Ingestion is in-process; a crash mid-index leaves `failed`, which is visible and retryable.
+- Password-only auth has no reset or verification flow.
 
-## Biggest risks in this product
+## Risks
 
-1. Retrieval quality on real-world PDFs with multi-column layouts is the main failure mode.
-2. Document text leaves the machine to OpenRouter and its upstream provider. OpenRouter does not store prompts by default; ZDR can be enabled in its privacy settings.
-3. Password-only auth has no reset or verification; fine for a take-home, not for production.
+1. Retrieval quality on hostile multi-column PDFs is the main failure mode; table handling is where a new document type will break first.
+2. Document text leaves the machine to OpenRouter and its upstream provider. OpenRouter does not store prompts by default; zero-data-retention can be enabled.
+3. Per-instance rate limits reset on restart and do not coordinate across replicas.
 
-## AI setup
+## Roadmap
 
-The repository contains the actual working context:
+- **Deploy a public demo** (Fly.io or Render plus managed Postgres) with a seeded read-only account.
+- **CI**: GitHub Actions with a Postgres service container running typecheck, tests and the smoke suite on every push.
+- **Golden-set retrieval eval in CI** using precomputed embeddings, so ranking regressions are caught without a live model call.
+- **Streaming answers** over SSE, with citations arriving as they resolve.
+- **RLS defense-in-depth** on documents and chunks, behind `SET LOCAL app.user_id`.
+- **Table fidelity**: merged cells, spanning headers, and an optional layout-model fallback.
+- **Conversation management**: rename, delete, export.
+- **Auth**: password reset, email verification, OAuth.
+- **Observability**: OpenTelemetry traces and a "why this answer" panel built from the existing retrieval trace.
+- **Playwright end-to-end tests** and an accessibility audit in CI.
 
-- `AGENTS.md` — how agents work, security invariants, status protocol
-- `STATE.md` — task ledger, evidence, next task
-- `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE_NOTES.md`, `docs/DECISIONS.md`, `docs/OPEN_QUESTIONS.md`, `docs/QUALITY_CHECKLIST.md`, `docs/AI_WORKFLOW.md`
-- `.opencode/agents/` — implementation agents plus read-only reviewers (requirements, security, RAG, lifecycle, integration)
-- `.opencode/commands/handoff.md` — evidence-based state handoff
+## Built with AI
 
-**Where the AI was wrong and how it was caught.** A repository-audit subagent reported that the OpenCode config key `providers` should be singular and that the SubQ provider had no endpoint or auth configured. Both were false. I verified the published JSON schema and, more importantly, ran a real request through the provider with a local logging proxy: the captured body contained `"reasoning":{"effort":"max"}` and the model answered. The config was correct; the recommendation was discarded. Lesson applied throughout: a subagent claim is a hypothesis until a command or a captured request confirms it.
+The repository keeps its working context rather than a prompt dump: `AGENTS.md` (how agents work, security invariants, status protocol), `STATE.md` (task ledger with evidence), and `docs/` (architecture notes, decision log, quality checklist). `.opencode/agents/` holds implementation agents plus read-only reviewers for requirements, security, retrieval, document lifecycle and integration.
 
-## Demo script
-
-1. Sign up as user A.
-2. Upload `fixtures/table.pdf`; watch `processing → ready`.
-3. Ask "What does Enterprise Plus cost per month?" — expect `499 USD` with a citation to page 2.
-4. Ask something absent — expect the refusal, not a guess.
-5. Upload a changed version of the same document; ask again and confirm the new value.
-6. Delete the document; ask again and confirm it is gone.
-7. Sign up as user B; confirm A's documents and IDs are invisible.
+**Where the AI was wrong, and how it was caught.** A repository-audit agent claimed the OpenCode config key `providers` should be singular and that the configured provider had no endpoint or auth. Both were false. Checking the published schema was not enough to settle it, so I ran a real request through a local logging proxy: the captured body carried `"reasoning":{"effort":"max"}` and the model answered. The finding was discarded. The rule that came out of it: a subagent claim is a hypothesis until a command or a captured request confirms it.
 
 ## Repo map
 
 ```
 web/        Next.js UI
-server/     Express API, extraction, retrieval
-shared/     API types (contract)
-fixtures/   deterministic prose + table PDFs
-scripts/    one-command dev startup
-docs/       requirements, architecture, decisions, quality checklist
+server/     Express API, extraction, retrieval, tests
+shared/     API types (the contract between web and server)
+fixtures/   deterministic prose, table, revised and adversarial PDFs
+scripts/    one-command dev startup and the API smoke suite
+docs/       architecture notes, decision log, quality checklist, AI workflow
 ```
