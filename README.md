@@ -89,7 +89,7 @@ The repo ships a `render.yaml` blueprint. Create a Blueprint from the repo, or a
 ### 3. Web on Vercel
 
 - Root directory: `web`
-- Env: `API_PROXY_URL=https://<your-api>.onrender.com`
+- Env: `API_PROXY_URL=https://<your-api>.onrender.com`, `NEXT_PUBLIC_MAX_UPLOAD_MB=4` (must match the API limit behind the proxy)
 
 The rewrite proxies `/api/*` server-side, so the session cookie stays first-party and no CORS is needed.
 

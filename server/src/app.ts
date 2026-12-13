@@ -10,6 +10,9 @@ import { HttpError } from "./http.js";
 export const app = express();
 
 app.disable("x-powered-by");
+// Behind a proxy (Vercel → Render) the socket address is the proxy, so rate
+// limits would otherwise be shared by every client.
+app.set("trust proxy", true);
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 

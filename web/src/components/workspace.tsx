@@ -80,7 +80,9 @@ function validateFile(file: File): string | null {
     file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
   if (!isPdf) return "That file is not a PDF. Choose a .pdf file.";
   if (file.size === 0) return "That PDF is empty.";
-  if (file.size > MAX_UPLOAD_BYTES) return "That PDF is larger than 15 MB.";
+  if (file.size > MAX_UPLOAD_BYTES) {
+    return `That PDF is larger than ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))} MB.`;
+  }
   return null;
 }
 
@@ -1021,7 +1023,7 @@ export function Workspace() {
               {uploading ? <Spinner className="h-3.5 w-3.5" /> : <DocIcon />}
               {uploading ? "Uploading…" : "Add document"}
             </span>
-            <span className="type-meta">PDF · up to 15 MB</span>
+            <span className="type-meta">PDF · up to {Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))} MB</span>
           </label>
           {uploadError && (
             <p role="alert" className="mt-2 text-sm text-danger">
@@ -1881,7 +1883,7 @@ function EmptyState({
             {uploading ? "Uploading…" : "Drop a PDF here"}
           </span>
           <span className="type-meta mt-2 block">
-            or click to choose · PDF up to 15 MB · private to you
+            or click to choose · PDF up to {Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))} MB · private to you
           </span>
         </span>
       </label>

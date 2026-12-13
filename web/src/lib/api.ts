@@ -9,7 +9,8 @@ import type {
   MessageRow,
 } from "./types";
 
-export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+const MAX_UPLOAD_MB = Number(process.env.NEXT_PUBLIC_MAX_UPLOAD_MB ?? 15);
+export const MAX_UPLOAD_BYTES = (Number.isFinite(MAX_UPLOAD_MB) ? MAX_UPLOAD_MB : 15) * 1024 * 1024;
 
 export class ApiError extends Error {
   readonly status: number;
