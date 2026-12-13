@@ -3,6 +3,7 @@ import { embedTexts } from "../ai.js";
 import { query, withTransaction } from "../db.js";
 import { env } from "../env.js";
 import { sanitizeText } from "../text.js";
+import { friendlyIngestError } from "../errors.js";
 import { chunkPages } from "./chunk.js";
 import { extractPages } from "./extract.js";
 
@@ -184,7 +185,7 @@ export async function ingestVersion(versionId: string): Promise<void> {
     try {
       await query(`update document_versions set status = 'failed', error = $2 where id = $1`, [
         versionId,
-        message.slice(0, 500),
+        sanitizeText(friendlyIngestError(message)).slice(0, 500),
       ]);
     } catch (updateErr) {
       // Never hide a failed state write: if this fails the version stays

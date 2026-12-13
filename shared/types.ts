@@ -56,9 +56,13 @@ export type ChatResponse = ChatAnswered | ChatIndexing;
 
 export type ConversationSummary = {
   id: string;
+  title: string;
   documentId: string | null;
+  documentName: string | null;
   scope: "all" | "document";
   createdAt: string;
+  updatedAt: string;
+  messageCount: number;
 };
 
 export type MessageRow = {

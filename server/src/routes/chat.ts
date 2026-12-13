@@ -265,6 +265,58 @@ chatRouter.post("/", async (req, res) => {
 export const conversationsRouter = Router();
 conversationsRouter.use(requireAuth);
 
+conversationsRouter.get("/", async (req, res) => {
+  const user = userOf(req);
+  const rows = await query<{
+    id: string;
+    document_id: string | null;
+    scope: string;
+    created_at: Date;
+    updated_at: Date;
+    title: string | null;
+    message_count: string;
+    document_name: string | null;
+  }>(
+    `select c.id, c.document_id, c.scope, c.created_at,
+            coalesce(last.created_at, c.created_at) as updated_at,
+            first_q.content as title,
+            coalesce(msg.cnt, 0)::text as message_count,
+            d.name as document_name
+       from conversations c
+       left join lateral (
+         select content from messages m
+          where m.conversation_id = c.id and m.role = 'user'
+          order by m.created_at asc limit 1
+       ) first_q on true
+       left join lateral (
+         select created_at from messages m
+          where m.conversation_id = c.id
+          order by m.created_at desc limit 1
+       ) last on true
+       left join lateral (
+         select count(*) as cnt from messages m
+          where m.conversation_id = c.id and m.role = 'user'
+       ) msg on true
+       left join documents d on d.id = c.document_id
+      where c.user_id = $1
+      order by coalesce(last.created_at, c.created_at) desc
+      limit 40`,
+    [user.id],
+  );
+  res.json({
+    conversations: rows.rows.map((row) => ({
+      id: row.id,
+      title: (row.title ?? "Untitled chat").slice(0, 120),
+      documentId: row.document_id,
+      documentName: row.document_name,
+      scope: row.scope === "document" ? "document" : "all",
+      createdAt: row.created_at.toISOString(),
+      updatedAt: row.updated_at.toISOString(),
+      messageCount: Number(row.message_count),
+    })),
+  });
+});
+
 conversationsRouter.get("/:id", async (req, res) => {
   const user = userOf(req);
   const owned = await query<{ id: string }>(
