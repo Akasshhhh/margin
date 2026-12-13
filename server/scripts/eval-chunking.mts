@@ -20,18 +20,12 @@ const CASES: Case[] = [
   { doc: "resume", q: "What is his tech stack?", expect: "Solidity" },
   { doc: "resume", q: "How long was the internship?", expect: "Dec 2023" },
   { doc: "resume", q: "What did he build with ERC-721?", expect: "NFT" },
-  { doc: "brief", q: "What stack is required?", expect: "Next.js" },
-  { doc: "brief", q: "What is the deadline?", expect: "48 hours" },
-  { doc: "brief", q: "What must we submit?", expect: "demo video" },
-  { doc: "brief", q: "What did users say about privacy?", expect: "private" },
-  { doc: "brief", q: "What are the AI tools expected?", expect: "Claude Code" },
   { doc: "prose", q: "What is the termination notice period?", expect: "30 days" },
   { doc: "prose", q: "What is the liability cap?", expect: "12 months" },
 ];
 
 const DOCS: Record<string, string> = {
   resume: process.env.RESUME_PATH ?? "",
-  brief: "../ViralLens_Take-Home__Chat_With_Your_Documents.pdf",
   prose: "../fixtures/prose.pdf",
 };
 

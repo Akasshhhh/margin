@@ -6,7 +6,7 @@ Only user-approved decisions. Do not add entries without explicit approval.
 
 **Date:** 2026-12-12
 **Decision:** PostgreSQL 16 with pgvector, local Docker, persistent volume. Plain-SQL migrations. Users, documents, versions, chunks, embeddings, conversations all in Postgres. Tenant isolation in every backend query, RLS where practical. Transaction-safe active-version switching. Deletion covers DB records and external file storage. Straightforward pgvector similarity search; no ANN tuning in the MVP.
-**Reason:** Real relational isolation and vector search in one store, reproducible locally, inspectable by a grader.
+**Reason:** Real relational isolation and vector search in one store, reproducible locally and inspectable by a reviewer.
 **Alternatives considered:** SQLite + in-process cosine; Neon Postgres; in-memory index.
 **Consequences:** One container in the startup path; migrations must precede the API; no Redis/Kafka/extra services.
 

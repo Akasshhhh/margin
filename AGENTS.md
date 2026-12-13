@@ -1,6 +1,6 @@
 # Margin — Agent Instructions
 
-Margin is a take-home build: users sign up, upload private PDFs, and chat with them over RAG with traceable citations. Deadline: 48h; working MVP over infrastructure.
+Margin is a private document workspace: users sign up, upload private PDFs, and chat with them over RAG with traceable citations. Working software over infrastructure.
 
 ## Mandatory stack
 

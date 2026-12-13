@@ -1,6 +1,6 @@
 # Requirements Traceability
 
-Source: `ViralLens_Take-Home__Chat_With_Your_Documents.pdf` (authoritative).
+Source: the product brief (authoritative).
 Classes: **EXPLICIT** = stated in the brief · **IMPLIED** = required to reliably meet a stated expectation · **OPTIONAL** = beyond the first shippable version.
 
 | ID | Requirement | Class | Expected behavior | Acceptance test | Area | Pri | Status |

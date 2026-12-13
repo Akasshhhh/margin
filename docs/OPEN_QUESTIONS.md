@@ -22,7 +22,7 @@ Both modes with a toggle. All documents retrieves across the user's ready docume
 
 ## Q4 · Upload limits
 
-**Why:** Abuse and cost control vs grader convenience.
+**Why:** Abuse and cost control vs reviewer convenience.
 **Options:** 15 MB / 100 pages (env-configurable) · 50 MB / 500 pages · unlimited.
 **Recommendation:** 15 MB / 100 pages, rejected with a clear message.
 **Blocking:** no (T4 default).

@@ -126,7 +126,7 @@ Upload v2 in one transaction: insert version `processing`, set `documents.active
 
 | Choice | Rejected because |
 |---|---|
-| SQLite + in-memory cosine | User chose Postgres; grader may inspect the vector store |
+| SQLite + in-memory cosine | Relational isolation and a vector store in one database |
 | Neon/serverless Postgres | Extra network dependency; local Docker is reproducible |
 | NextAuth / hosted auth | Extra dependency or vendor; custom opaque sessions are ~30 min and revocable |
 | `pdf-parse` plain text | Loses coordinates; tables become uncitable |

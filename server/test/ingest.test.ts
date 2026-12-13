@@ -66,10 +66,8 @@ test("chunkPages keeps a single oversized table row intact", () => {
   assert.equal(last.split("\n")[0], header.join(" | "));
 });
 
-test("extractPages reads the brief PDF page by page", async () => {
-  const pdf = await readFile(
-    new URL("../../ViralLens_Take-Home__Chat_With_Your_Documents.pdf", import.meta.url),
-  );
+test("extractPages reads a real multi-page PDF page by page", async () => {
+  const pdf = await readFile(new URL("../../fixtures/prose.pdf", import.meta.url));
   const { pageCount, warnings, pages } = await extractPages(pdf);
 
   assert.ok(pageCount >= 2);
@@ -77,7 +75,7 @@ test("extractPages reads the brief PDF page by page", async () => {
   assert.ok(pages.every((page) => page.page >= 1 && page.page <= pageCount));
   const text = pages.map((page) => page.text).join("\n");
   assert.ok(text.replace(/\s/g, "").length > 200, "expected extractable text");
-  assert.ok(pages.some((page) => page.text.includes("ViralLens")));
+  assert.ok(pages.some((page) => page.text.includes("Acme")));
   for (const page of pages) {
     assert.ok(page.startOffset >= 0 && page.endOffset > page.startOffset);
     assert.ok(["prose", "table"].includes(page.type));
