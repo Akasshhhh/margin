@@ -1251,7 +1251,7 @@ export function Workspace() {
               </h1>
               {selected && <StatusMark status={selected.status} />}
               {selectedId === ALL && documents !== null && hasDocuments && (
-                <span className="type-meta">
+                <span className="type-meta hidden sm:inline">
                   {documents.length} {documents.length === 1 ? "document" : "documents"}
                 </span>
               )}
