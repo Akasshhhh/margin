@@ -20,14 +20,14 @@ Classes: **EXPLICIT** = stated in the brief · **IMPLIED** = required to reliabl
 | R13 | README | EXPLICIT | Run, how it works, decisions/trade-offs, omissions, risks | Sections present and accurate | docs | P0 | DONE |
 | R14 | AI setup + one mistake caught | EXPLICIT | Prompts/rules committed; concrete AI error + detection | Files present; README names a real incident | docs | P0 | DONE |
 | R12a | Conversations addressable by URL | IMPLIED | `/` new chat, `/c/<id>` stored, refresh and Back/Forward work | `/c/<id>` restores messages and scope | routing | P1 | DONE |
-| R15 | Demo video | EXPLICIT | Short demo + one defended decision | Video recorded and linked | docs | P0 | NOT_STARTED |
+| R15 | Demo video | EXPLICIT | Short demo + one defended decision | Video recorded and linked | docs | P0 | DONE (`docs/margin-demo.mp4`) |
 | R16 | Commit history | EXPLICIT | Incremental commits | `git log` shows staged progress | ops | P0 | DONE |
 | R17 | Secrets out of repo | EXPLICIT | No keys in tracked files or history | Secret scan clean; `.env.example` only | security | P0 | DONE |
 | O1 | Streaming, DOCX/TXT, OAuth, OCR, sharing, reranking | OPTIONAL | Not claimed unless built | — | — | P2 | DEFERRED |
 
 ## Current status (2026-12-13)
 
-Statuses above reflect verified implementation: 18 Done, R8 Partial (heuristic tables), R15 not started (demo video), O1 deferred. Evidence lives in `STATE.md` and the local scorecard in `reviews/`.
+Statuses above reflect verified implementation: 19 Done, R8 Partial (heuristic tables), O1 deferred. Evidence lives in `STATE.md` and the local scorecard in `reviews/`.
 
 ## Ambiguities resolved by decision
 

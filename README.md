@@ -25,7 +25,7 @@ This repository was built for a take-home brief. The table maps each requested d
 | A deployed URL, or one command that starts everything | Done | **Live:** <https://margin-dnio.onrender.com> · **Local:** `npm run dev` (see [Try it](#try-it)) |
 | README covering run, how it works, decisions and trade-offs, what was left out and why, and the biggest risks | Done | [Try it](#try-it) · [Architecture](#architecture) · [Engineering decisions](#engineering-decisions) · [Deliberate omissions](#deliberate-omissions) · [Risks](#risks) |
 | AI setup, plus one place the AI was wrong and how it was caught | Done | [Built with AI](#built-with-ai), with the working context in `AGENTS.md`, `STATE.md` and `docs/` |
-| Demo video: a short demo, then the one decision defended hardest | **Pending** | Not recorded yet |
+| Demo video: a short demo, then the one decision defended hardest | Done | [docs/margin-demo.mp4](docs/margin-demo.mp4) — 1:19 |
 
 The deployed instance runs on a free tier: it sleeps when idle, so the first request after a pause takes about thirty seconds.
 
@@ -46,6 +46,17 @@ Margin answers only from the documents you uploaded, refuses when the evidence i
 - **Addressable conversations** — every chat has a URL; refresh, back/forward and sharing work.
 - **Source control per conversation** — ask across the whole library or check any subset of documents; changing the selection keeps the thread, and a question never runs against a partial set while a source reindexes.
 - **A three-column workspace** — chats, conversation, and documents plus evidence, built to be used all day rather than demoed once.
+
+## Demo video
+
+**[▶ Watch the demo (1:19)](docs/margin-demo.mp4)** — recorded end to end against the real app.
+
+1. Sign up, upload a pricing PDF, and ask *"What does Enterprise Plus cost per month?"* — 499 USD, cited to page 2, with the stored excerpt in the source drawer.
+2. Ask for the CEO's home address — the refusal is explicit, with no citation.
+3. Upload a contract, ask for the notice period (30 days), then replace it with a revised version: the same question now answers 60 days, and the superseded content never answers again.
+4. Confirm the deletion — pages, chunks and derived answers are gone, and asking again returns nothing.
+
+The decision defended hardest is the replacement rule: the old version is retired the moment a new one indexes, so stale content can never answer (~0:49–0:56). The capture is scripted browser automation against the real app; the narration is an AI voice.
 
 ## Try it
 

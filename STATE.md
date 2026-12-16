@@ -1,12 +1,12 @@
 # Margin — Project State
 
-**Updated:** 2026-12-12
-**Gate:** implementation authorized (T1–T9, parallel workflow). No push/deploy without explicit instruction.
-**Overall progress:** 13/15 tasks done (87%). Working end-to-end; demo video pending, hardening deferred.
+**Updated:** 2026-12-16
+**Gate:** implementation authorized (T1–T9, parallel workflow). Push/deploy only on explicit instruction; master push authorized 2026-12-16.
+**Overall progress:** 14/15 tasks done (93%). Working end-to-end; T15 hardening deferred by choice.
 
 ## Current focus
 
-T1–T13 complete and verified. Ingestion section review in flight; final acceptance pass and demo video remain. Commits authorized; no push/deploy.
+T1–T14 complete and verified. Submission is complete except T15 hardening, which stays deferred by choice.
 
 ## Task ledger
 
@@ -25,7 +25,7 @@ T1–T13 complete and verified. Ingestion section review in flight; final accept
 | T11 | P0 | DONE | integrator | Deletion + cleanup queue: storage keys captured, cascade delete, unlink retry, idempotent, non-enumerating | T10 | Deleted doc unreachable immediately; second delete 204; cleanup row retried | smoke: 204 delete, repeat delete safe, deleted content not retrievable; assistant messages derived from the document are removed; cleanup_queue rows written |
 | T12 | P0 | DONE | integrator | Security tests: cross-user isolation, prompt-injection PDF, stale-version, deletion, auth on write routes | T7,T10,T11 | Tests fail if any invariant breaks; canary document does not change behaviour | smoke: injection PDF does not change behaviour or leak; cross-tenant 404 and zero retrieval |
 | T13 | P0 | DONE | integrator | README + AI disclosure + incremental commit history | all P0 | README has run/how/decisions/omissions/risks/AI-setup/mistake; history shows stages | README complete; Conventional Commits by milestone; no secrets tracked; `docs/REQUIREMENTS.md` statuses synced |
-| T14 | P0 | NOT_STARTED | unassigned | Demo video (2–3 min) + full acceptance pass | T13 | Signup→upload→ask→cite→replace→delete recorded and reproducible | — |
+| T14 | P0 | DONE | agent | Demo video (2–3 min) + full acceptance pass | T13 | Signup→upload→ask→cite→replace→delete recorded and reproducible | `docs/margin-demo.mp4` (1:19, ElevenLabs v4 turbo narration); beats: signup→upload→grounded answer + page-2 citation→refusal→30→60-day replacement→delete→post-delete refusal; committed on master |
 | T15 | P1 | DEFERRED | unassigned | RLS defense-in-depth on documents/chunks; rate limits; per-user quotas | T11 | RLS policies deny cross-user reads under a test role | — |
 | T16 | P0 | DONE | integrator | Review findings: transactional cleanup queue + referenced-path guard, boot sweep, retry endpoint, `for update` on replacement, scoped retrieval uncapped, single refusal gate, atomic chat writes, citation active-version predicate, indexes, `embedding_model`, retry/backoff, `release(err)` | T11 | All findings closed with tests; 30/30 tests + smoke pass | — |
 | T17 | P0 | DONE | integrator | Indexing-aware chat (D-012): wait ≤8s, `status:"indexing"` without persisting, `excludedDocuments`, `failed` + retry | T16 | Scoped question during reindex returns indexing then answers once ready | — |
@@ -46,7 +46,7 @@ T1–T13 complete and verified. Ingestion section review in flight; final accept
 
 ## Blocked
 
-None. T14 (demo video) is a user action; T15 deferred by choice.
+None. T15 deferred by choice.
 
 ## Needs review
 
@@ -85,6 +85,10 @@ Single container (Next + Express) on Render free, Neon free Postgres. PDFs moved
 
 Independent review scored the submission **8.2/10**: citations, versioning and deletion 9/10 each; submission completeness 5/10 because the demo video is missing. Findings fixed since: rate limits (T26), deep links (T25). Still open: demo video (P0), deployed URL, RLS, and merged-cell table handling.
 
+## Demo video (2026-12-16)
+
+`docs/margin-demo.mp4` (1:19) records the real local app end to end: signup → upload → grounded answer with a page-2 citation → refusal → 30→60-day replacement → delete → post-delete refusal. The capture is scripted browser automation sped up 1.45×; narration is ElevenLabs v4 turbo via OpenRouter. The working folder `demo/` (cue sheet, generator, caches, intermediate cuts) stays gitignored; only the finished video is tracked.
+
 ## Three-column layout (2026-12-13)
 
 Chats rail (15rem) | conversation (1fr) | Documents + Evidence (21rem) at ≥1180px. The right rail collapses to a "Documents" overlay at 980–1180 and to chips below 980. The 74ch cap is gone: at 1440 the middle column is 864px and the header, question, answer, sources and composer all span 264→1080 with 0px unused on the right. Rail sizing, scroll-to-bottom on conversation load and greeting handling were fixed during verification.
@@ -115,12 +119,13 @@ Senior-engineer and tech-lead reviews are in `reviews/architecture-review-2026-1
 
 ## Next verification command
 
-`npm run verify` (server typecheck + 30/30 tests + web typecheck) and `node scripts/smoke.mjs` (19 checks). Next: frontend redesign (T18), then the demo video (T14).
+`npm run verify` (server typecheck + 30/30 tests + web typecheck) and `node scripts/smoke.mjs` (19 checks). Submission complete; T15 hardening remains deferred.
 
 ## Files recently changed
 
 - `AGENTS.md`, `STATE.md`, `README.md`
 - `server/src/**`, `server/migrations/001_init.sql`, `server/test/**`, `scripts/smoke.mjs`, `fixtures/*.pdf`
 - `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE_NOTES.md`, `docs/DECISIONS.md`, `docs/OPEN_QUESTIONS.md`, `docs/QUALITY_CHECKLIST.md`, `docs/AI_WORKFLOW.md`
+- `docs/margin-demo.mp4` (demo video), `.gitignore` (ignore `demo/`)
 - `.opencode/commands/handoff.md`
 - `opencode.json` (added `instructions: ["STATE.md"]`)
