@@ -8,9 +8,17 @@ import type {
   DocumentSummary,
   MessageRow,
 } from "./types";
+import { ensureAwake, markAwake, watchSlowRequest } from "./wake";
 
 const MAX_UPLOAD_MB = Number(process.env.NEXT_PUBLIC_MAX_UPLOAD_MB ?? 15);
 export const MAX_UPLOAD_BYTES = (Number.isFinite(MAX_UPLOAD_MB) ? MAX_UPLOAD_MB : 15) * 1024 * 1024;
+
+// Long enough to outlast a free-host wake (about 60s) if the proxy holds the
+// connection, so the intended action can finish without a replay.
+const DEFAULT_TIMEOUT_MS = 60_000;
+const UPLOAD_TIMEOUT_MS = 90_000;
+const CHAT_TIMEOUT_MS = 130_000;
+const GATEWAY_STATUSES = new Set([502, 503, 504]);
 
 export class ApiError extends Error {
   readonly status: number;
@@ -33,31 +41,68 @@ export function errorMessage(error: unknown): string {
   return "Something went wrong. Try again.";
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(path, { credentials: "same-origin", ...init });
-  } catch {
-    throw new ApiError(
-      "Can't reach the server. Check that the API is running.",
-      0,
-    );
+const unreachable = () => new ApiError("Can't reach the server. Check that the API is running.", 0);
+
+async function request<T>(
+  path: string,
+  init?: RequestInit,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+): Promise<T> {
+  let lastError: ApiError = unreachable();
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    let settled = false;
+    const cancelSlowProbe = watchSlowRequest(() => settled);
+    let response: Response | null = null;
+
+    try {
+      response = await fetch(path, {
+        credentials: "same-origin",
+        ...init,
+        signal: controller.signal,
+      });
+    } catch {
+      lastError = unreachable();
+    } finally {
+      settled = true;
+      clearTimeout(timeout);
+      cancelSlowProbe();
+    }
+
+    if (response) {
+      if (GATEWAY_STATUSES.has(response.status)) {
+        lastError = new ApiError(`Request failed (${response.status})`, response.status);
+      } else {
+        markAwake();
+        if (response.status === 204) return undefined as T;
+        const payload: unknown = await response.json().catch(() => null);
+        if (!response.ok) {
+          const body = payload as Partial<ApiErrorBody> | null;
+          throw new ApiError(
+            body?.error || `Request failed (${response.status})`,
+            response.status,
+            body?.code,
+          );
+        }
+        return payload as T;
+      }
+    }
+
+    // Network error, timeout, or a gateway error while waking: wait for health
+    // with bounded backoff, then replay the intended request once.
+    if (attempt === 0) {
+      const awake = await ensureAwake();
+      if (awake) continue;
+      throw new ApiError(
+        "The server is taking longer than usual to wake. Wait a moment and try again.",
+        0,
+      );
+    }
   }
 
-  if (response.status === 204) return undefined as T;
-
-  const payload: unknown = await response.json().catch(() => null);
-
-  if (!response.ok) {
-    const body = payload as Partial<ApiErrorBody> | null;
-    throw new ApiError(
-      body?.error || `Request failed (${response.status})`,
-      response.status,
-      body?.code,
-    );
-  }
-
-  return payload as T;
+  throw lastError;
 }
 
 function jsonBody(value: unknown): RequestInit {
@@ -74,10 +119,7 @@ export const api = {
   me: () => request<UserResponse>("/api/auth/me"),
 
   signup: (email: string, password: string) =>
-    request<UserResponse>(
-      "/api/auth/signup",
-      jsonBody({ email, password }),
-    ),
+    request<UserResponse>("/api/auth/signup", jsonBody({ email, password })),
 
   login: (email: string, password: string) =>
     request<UserResponse>("/api/auth/login", jsonBody({ email, password })),
@@ -93,10 +135,11 @@ export const api = {
     const path = documentId
       ? `/api/documents/${encodeURIComponent(documentId)}/versions`
       : "/api/documents";
-    return request<{ document: DocumentSummary }>(path, {
-      method: "POST",
-      body: form,
-    });
+    return request<{ document: DocumentSummary }>(
+      path,
+      { method: "POST", body: form },
+      UPLOAD_TIMEOUT_MS,
+    );
   },
 
   documentStatus: (documentId: string) =>
@@ -116,7 +159,7 @@ export const api = {
     ),
 
   chat: (body: ChatRequest) =>
-    request<ChatResponse>("/api/chat", jsonBody(body)),
+    request<ChatResponse>("/api/chat", jsonBody(body), CHAT_TIMEOUT_MS),
 
   listConversations: () =>
     request<{ conversations: ConversationSummary[] }>("/api/conversations"),
