@@ -1,12 +1,12 @@
 # Margin — Project State
 
-**Updated:** 2026-12-16
-**Gate:** implementation authorized (T1–T9, parallel workflow). Push/deploy only on explicit instruction; master push authorized 2026-12-16.
-**Overall progress:** 14/15 tasks done (93%). Working end-to-end; T15 hardening deferred by choice.
+**Updated:** 2026-12-25
+**Gate:** implementation authorized; master push authorized 2026-12-16. Live demo code is deployed and CI is green; live demo seed/chat verification is blocked on an expired OpenRouter API key in Render/local env.
+**Overall progress:** T1–T28 and T30–T36 done; T29 blocked on upstream key; T15 deferred by choice.
 
 ## Current focus
 
-T1–T14 complete and verified. Submission is complete except T15 hardening, which stays deferred by choice.
+Recruiter-ready open-source pass is complete in code: README product framing, GitHub Actions CI with deterministic fake provider, idempotent demo seed + login button, cold-start wake UX, dependency/env hygiene. CI green on `master` (`5a3da95`). Live demo needs a valid `OPENROUTER_API_KEY` in Render and a `seed:demo` run against Neon.
 
 ## Task ledger
 
@@ -40,13 +40,27 @@ T1–T14 complete and verified. Submission is complete except T15 hardening, whi
 | T26 | P0 | DONE | integrator | Rate limits: 20 auth/min per IP, 30 chat/min, 20 uploads/min per user | T25 | 429 with Retry-After | live 429 after 22 attempts |
 | T27 | P1 | DONE | integrator | Branding applied across UI, docs, package and container names | T24 | One product name everywhere in the UI | internal database identifiers unchanged |
 | T28 | P0 | DONE | integrator | Deployment shape: PDFs stored in Postgres (`document_files`), storage_path and cleanup_queue removed, one Docker image running API + web, Render blueprint, Neon database | T27 | Production image passes the full smoke suite; local `npm run dev` unchanged | verified: docker build + smoke against the container |
-| T29 | P0 | NOT_STARTED | unassigned | Create the Neon project and Render service, set `DATABASE_URL`, `OPENROUTER_API_KEY`, `WEB_ORIGIN`, then verify the live URL | T28 | Live URL runs the six-step tour | blocked on account sign-in |
+| T29 | P0 | BLOCKED | integrator | Create the Neon project and Render service, set `DATABASE_URL`, `OPENROUTER_API_KEY`, `WEB_ORIGIN`, then verify the live URL | T28 | Live URL runs the six-step tour | Render service/Neon live: deployments `8844878742`/`8844900449` succeeded, `https://margin-dnio.onrender.com/api/health` 200; demo login verified after creating `demo@margin.app`; uploads accepted but indexing failed and chat returned 502 because `OPENROUTER_API_KEY` is expired (local `server/.env` reports OpenRouter 401 "API key expired"). Failed fixture uploads cleaned; needs valid key in Render env + `seed:demo` against Neon. |
 | T30 | P0 | DONE | integrator | Multi-source scope: `conversations.document_ids`, chat accepts `documentIds`, retrieval filters by set, empty set rejected, source change keeps the thread | T29 | Picking one source answers from it; changing mid-thread keeps messages | 62/62 tests, smoke pass |
 | T31 | P0 | DONE | integrator | Source picker UI, remembered selection, one New chat, no full-screen loader on chat switch, louder rail headings | T30 | Rail rows toggle sources; reload restores them | verified in the browser |
+| T32 | P0 | DONE | integrator | README product framing: remove take-home language, add product/status/capabilities/stack, live demo + credentials top, CI badge, fresh deployment steps, condense AI facts | T31 | Every README claim matches code; no submission/rubric language; setup/deploy env vars accurate | README rewritten and checked; `docs/AI_WORKFLOW.md` holds condensed AI facts; `docs/OPEN_QUESTIONS.md` Q2 resolved; badge added after green run |
+| T33 | P0 | DONE | integrator | GitHub Actions CI + deterministic fake AI provider for smoke/tests | T31 | Push/PR runs migrations, server typecheck/tests, web typecheck/lint/build, 22-check smoke with pgvector service | CI run `51799719712` success (1m7s) on `5a3da95`; `.github/workflows/ci.yml`; `server/src/ai-fake.ts`; real provider remains default |
+| T34 | P0 | DONE | integrator | Idempotent `npm --prefix server run seed:demo`, seed tests, "Use demo account" login affordance | T33 | Seed creates demo user, fixture docs via real pipeline, example grounded answer + refusal; rerun has no duplicates; login button works | `seed.test.ts` passes (63/63 total); local browser demo login opened example chat: 499 answer with table page-2 citation + refusal; live seed blocked by T29 key |
+| T35 | P0 | DONE | integrator | Cold-start wake UX: slow/failed API detection, wake banner, bounded health backoff, replay action, client timeouts | T31 | Slow/failed `/api/health` or API calls show "Waking the demo server…", retry bounded, preserve form state and replay action without spurious error | `web/src/lib/wake.ts`, `wake-banner.tsx`, `api.ts`; browser simulation with forced 502 on login + health showed banner, auto-replayed login to workspace, no alerts; web build/lint/typecheck pass |
+| T36 | P1 | DONE | integrator | Hygiene: root verify includes web typecheck/lint, web typecheck script, env examples, audit, secret scan, Docker verification | T31 | `npm run verify` passes; `npm audit` clean; env examples match code; no secrets tracked; Docker image smoke passes | `npm run verify` 63/63 + web tsc/lint; `npm audit` server/web 0 vulns; `docker build` success + container smoke 22/22 with fake provider; secret regex scan clean |
 
 ## Blocked
 
-None. T15 deferred by choice.
+- **T29 live demo**: Render/Neon are deployed and `/api/health` returns 200, but `OPENROUTER_API_KEY` in Render (and the local `server/.env`) is expired. Live uploads fail indexing with "The indexing service was unavailable" and `/api/chat` returns 502; the local real-provider `seed:demo` attempt hit OpenRouter 401 `API key expired`. Fix: set a valid key in Render → Environment, then run `npm --prefix server run seed:demo` with Neon `DATABASE_URL` + valid `OPENROUTER_API_KEY` (or upload fixtures and ask the two example questions through the live API).
+
+## Recruiter-ready pass (2026-12-25)
+
+- README: removed take-home/submission framing, added product/status/stack, live demo URL + public demo credentials at top, demo seed, CI/testing, fresh Neon+Render deployment steps, cold-start note, accurate deletion/demo-account risk, CI badge. AI facts condensed and preserved in README + `docs/AI_WORKFLOW.md`.
+- CI: `.github/workflows/ci.yml` on push/PR with `pgvector/pgvector:pg16`, Node 22 npm cache, migrations, server typecheck/63 tests, web typecheck (`next typegen && tsc --noEmit`)/lint/build, deterministic smoke (22 checks). Run: <https://github.com/Akasshhhh/margin/actions/runs/51799719712> success. First run `51799532917` failed because Next route types were not generated before web tsc; fixed in `5a3da95`.
+- Demo seed: `npm --prefix server run seed:demo` idempotent, creates `demo@margin.app` / `margin-demo`, ingests `fixtures/table.pdf` + `fixtures/prose.pdf`, example conversation with 499/page-2 answer + CEO-address refusal; test covers rerun no duplicates.
+- Cold start: browser test injected 502s on `/api/auth/login` + `/api/health`; banner "Waking the demo server…" appeared, login replayed automatically to workspace, no alert, fields preserved. Local production container smoke passed 22/22.
+- Live verification observed: deployments success; `/api/health` 200 `{"ok":true,"model":"openai/gpt-4.1-mini","embeddings":"openai/text-embedding-3-small"}`; demo signup created account, login 200; upload `table.pdf`/`prose.pdf` 201 then both failed indexing; chat 502; DELETE 204; docs list empty. Demo seed/example chat on live not verified due to expired key.
+- Local verification commands: `npm run verify` (63/63 tests + web typecheck/lint), `node scripts/smoke.mjs` against fake API (22/22 PASS), `docker build -t margin:verify .` + container smoke (22/22 PASS), `npm audit` server/web (0 vulnerabilities). Real-provider local smoke/seed could not pass because local key is expired.
 
 ## Needs review
 
@@ -119,13 +133,12 @@ Senior-engineer and tech-lead reviews are in `reviews/architecture-review-2026-1
 
 ## Next verification command
 
-`npm run verify` (server typecheck + 30/30 tests + web typecheck) and `node scripts/smoke.mjs` (19 checks). Submission complete; T15 hardening remains deferred.
+`npm run verify` (server typecheck + 63/63 tests + web typecheck + web lint). CI runs the same plus web build and the 22-check deterministic smoke. After replacing the expired OpenRouter key: `OPENROUTER_API_KEY=... DATABASE_URL=<Neon> npm --prefix server run seed:demo`, then verify live demo login → ask 499 → refusal → replacement → deletion. T15 hardening remains deferred.
 
 ## Files recently changed
 
-- `AGENTS.md`, `STATE.md`, `README.md`
-- `server/src/**`, `server/migrations/001_init.sql`, `server/test/**`, `scripts/smoke.mjs`, `fixtures/*.pdf`
-- `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE_NOTES.md`, `docs/DECISIONS.md`, `docs/OPEN_QUESTIONS.md`, `docs/QUALITY_CHECKLIST.md`, `docs/AI_WORKFLOW.md`
-- `docs/margin-demo.mp4` (demo video), `.gitignore` (ignore `demo/`)
-- `.opencode/commands/handoff.md`
-- `opencode.json` (added `instructions: ["STATE.md"]`)
+- `README.md`, `STATE.md`, `docs/AI_WORKFLOW.md`, `docs/OPEN_QUESTIONS.md`
+- `.github/workflows/ci.yml`
+- `server/src/ai-fake.ts`, `server/src/ai.ts`, `server/src/env.ts`, `server/src/seed.ts`, `server/scripts/seed-demo.ts`, `server/test/seed.test.ts`, `server/package.json`, `server/.env.example`
+- `web/src/lib/wake.ts`, `web/src/components/wake-banner.tsx`, `web/src/components/auth-view.tsx`, `web/src/lib/api.ts`, `web/src/app/layout.tsx`, `web/package.json`, `web/.env.example`, `web/.gitignore`, `web/next.config.ts`
+- `package.json`

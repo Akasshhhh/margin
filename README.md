@@ -2,6 +2,8 @@
 
 A private workspace for your documents. Upload PDFs, ask questions in plain language, and get answers that point to the page they came from — with the exact stored excerpt, not a paraphrase.
 
+[![CI](https://github.com/Akasshhhh/margin/actions/workflows/ci.yml/badge.svg)](https://github.com/Akasshhhh/margin/actions/workflows/ci.yml)
+
 **Live demo:** <https://margin-dnio.onrender.com> — choose **Use demo account** on the sign-in page, or sign in with `demo@margin.app` / `margin-demo`. The free host sleeps when idle, so the first request can take about a minute; see [Cold starts](#cold-starts).
 
 ---
