@@ -8,6 +8,10 @@ import { Spinner } from "./spinner";
 
 type Mode = "login" | "signup";
 
+// Public demo credentials, matching server/src/seed.ts. Not secrets.
+const DEMO_EMAIL = "demo@margin.app";
+const DEMO_PASSWORD = "margin-demo";
+
 export function AuthView({ mode }: { mode: Mode }) {
   const router = useRouter();
   const [checking, setChecking] = useState(true);
@@ -33,6 +37,20 @@ export function AuthView({ mode }: { mode: Mode }) {
     };
   }, [router]);
 
+  async function authenticate(targetEmail: string, targetPassword: string) {
+    if (submitting) return;
+    setSubmitting(true);
+    setError("");
+    try {
+      if (mode === "signup") await api.signup(targetEmail, targetPassword);
+      else await api.login(targetEmail, targetPassword);
+      router.replace("/");
+    } catch (err) {
+      setError(errorMessage(err));
+      setSubmitting(false);
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting) return;
@@ -41,16 +59,14 @@ export function AuthView({ mode }: { mode: Mode }) {
       setError("Enter your email and password.");
       return;
     }
-    setSubmitting(true);
-    setError("");
-    try {
-      if (mode === "signup") await api.signup(trimmed, password);
-      else await api.login(trimmed, password);
-      router.replace("/");
-    } catch (err) {
-      setError(errorMessage(err));
-      setSubmitting(false);
-    }
+    await authenticate(trimmed, password);
+  }
+
+  async function signInToDemo() {
+    if (submitting) return;
+    setEmail(DEMO_EMAIL);
+    setPassword(DEMO_PASSWORD);
+    await authenticate(DEMO_EMAIL, DEMO_PASSWORD);
   }
 
   const isSignup = mode === "signup";
@@ -110,6 +126,23 @@ export function AuthView({ mode }: { mode: Mode }) {
                   ? "A private workspace for your PDFs. Nothing you upload is shared."
                   : "Open your document workspace to upload, read, and ask questions."}
               </p>
+
+              {!isSignup && (
+                <div className="mt-6 rounded-sm border border-rule-strong bg-surface p-4">
+                  <p className="type-meta">Try the live demo</p>
+                  <p className="mt-1.5 text-sm leading-relaxed text-ink-soft">
+                    Two seeded PDFs and an example chat. No signup needed.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn mt-3 w-full"
+                    onClick={() => void signInToDemo()}
+                    disabled={submitting}
+                  >
+                    Use demo account
+                  </button>
+                </div>
+              )}
 
               <form
                 onSubmit={submit}
