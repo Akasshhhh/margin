@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: viral
+          POSTGRES_PASSWORD: viral
+          POSTGRES_DB: viral
+        ports:
+          - 55440:5432
+        options: >-
+          --health-cmd "pg_isready -U viral -d viral"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 40
+    env:
+      DATABASE_URL: postgres://viral:viral@localhost:55440/viral
+      AI_PROVIDER: fake
+      WEB_ORIGIN: http://localhost:3001
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            web/package-lock.json
+      - name: Install server dependencies
+        run: npm --prefix server ci
+      - name: Install web dependencies
+        run: npm --prefix web ci
+      - name: Apply migrations
+        run: npm --prefix server run migrate
+      - name: Server typecheck
+        run: npm --prefix server run typecheck
+      - name: Server tests
+        run: npm --prefix server test
+      - name: Web typecheck
+        run: npm --prefix web run typecheck
+      - name: Web lint
+        run: npm --prefix web run lint
+      - name: Web build
+        run: npm --prefix web run build
+      - name: Start API for smoke test
+        run: |
+          npm --prefix server run start > /tmp/margin-api.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:4001/api/health > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/margin-api.log
+          exit 1
+      - name: Smoke suite
+        run: node scripts/smoke.mjs
