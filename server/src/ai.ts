@@ -1,4 +1,5 @@
 import { env } from "./env.js";
+import { fakeChatJson, fakeEmbedTexts } from "./ai-fake.js";
 
 const OPENROUTER = "https://openrouter.ai/api/v1";
 const RETRYABLE = new Set([408, 409, 425, 429, 500, 502, 503, 504, 529]);
@@ -52,6 +53,7 @@ type EmbeddingResponse = { data: { embedding: number[]; index: number }[] };
 
 export async function embedTexts(texts: string[]): Promise<number[][]> {
   if (texts.length === 0) return [];
+  if (env.aiProvider === "fake") return fakeEmbedTexts(texts);
   const out: number[][] = [];
   for (let i = 0; i < texts.length; i += 64) {
     const batch = texts.slice(i, i + 64);
@@ -89,6 +91,7 @@ export async function chatJsonSchema<T>(
   spec: JsonSchemaSpec,
   timeoutMs = 120_000,
 ): Promise<T> {
+  if (env.aiProvider === "fake") return fakeChatJson(system, user) as T;
   const res = await post<ChatResponse>(
     "/chat/completions",
     {
@@ -121,6 +124,7 @@ function parseJson<T>(raw: string): T {
 }
 
 export async function chatJson<T>(system: string, user: string, timeoutMs = 120_000): Promise<T> {
+  if (env.aiProvider === "fake") return fakeChatJson(system, user) as T;
   const res = await post<ChatResponse>(
     "/chat/completions",
     {

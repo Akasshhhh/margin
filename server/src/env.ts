@@ -5,10 +5,17 @@ const num = (v: string | undefined, fallback: number) => {
   return Number.isFinite(n) ? n : fallback;
 };
 
+const aiProvider = (process.env.AI_PROVIDER ?? "openrouter").trim().toLowerCase();
+if (aiProvider !== "openrouter" && aiProvider !== "fake") {
+  console.error(`[server] Unknown AI_PROVIDER "${aiProvider}". Use "openrouter" or "fake".`);
+  process.exit(1);
+}
+
 export const env = {
   databaseUrl: process.env.DATABASE_URL ?? "postgres://viral:viral@localhost:55440/viral",
   // The web app owns PORT (the host routes to it); the API stays internal.
   port: num(process.env.API_PORT, 4001),
+  aiProvider: aiProvider as "openrouter" | "fake",
   openrouterKey: process.env.OPENROUTER_API_KEY ?? "",
   embeddingModel: process.env.EMBEDDING_MODEL ?? "openai/text-embedding-3-small",
   embeddingDimensions: num(process.env.EMBEDDING_DIMENSIONS, 1536),
@@ -25,7 +32,7 @@ export const env = {
   webOrigin: process.env.WEB_ORIGIN ?? "http://localhost:3001",
 };
 
-if (!env.openrouterKey) {
+if (env.aiProvider === "openrouter" && !env.openrouterKey) {
   console.error("[server] OPENROUTER_API_KEY is missing. Copy server/.env.example to server/.env.");
   process.exit(1);
 }
