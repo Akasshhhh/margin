@@ -2,6 +2,12 @@
 
 No secrets here. Keys live in OpenCode's credential store and in untracked env files.
 
+## Working context and one caught AI error
+
+The repository keeps its working context rather than a prompt dump: `AGENTS.md` (how agents work, security invariants, status protocol), `STATE.md` (task ledger with evidence), and `docs/` (architecture notes, decision log, quality checklist). `.opencode/agents/` holds implementation agents plus read-only reviewers for requirements, security, retrieval, document lifecycle and integration.
+
+A repository-audit agent claimed the OpenCode config key `providers` should be singular and that the configured provider had no endpoint or auth. Both were false. Checking the published schema was not enough to settle it, so a real request was run through a local logging proxy: the captured body carried `"reasoning":{"effort":"max"}` and the model answered. The finding was discarded. The rule that came out of it: a subagent claim is a hypothesis until a command or a captured request confirms it.
+
 ## Models
 
 | Role | Model | Why |

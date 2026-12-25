@@ -6,12 +6,9 @@ Prioritized. `BLOCKING` must be answered before the dependent task starts. Recom
 
 Both modes with a toggle. All documents retrieves across the user's ready documents; This document scopes to one. Optional `documentId` on `/api/chat`.
 
-## Q2 · Deployment URL
+## Q2 · Deployment URL — RESOLVED
 
-**Why:** The brief accepts a deployed URL **or** one command.
-**Options:** local one command (D-008) · Fly/Render container · Vercel + separate API host.
-**Recommendation:** local only; attempt deployment only if ≥45 minutes remain.
-**Blocking:** no.
+Live demo: <https://margin-dnio.onrender.com>, running the single Docker container on Render's free tier with Neon Postgres (see `render.yaml` and README Deploy). Local `npm run dev` remains the one-command path.
 
 ## Q3 · RLS depth
 

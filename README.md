@@ -2,7 +2,7 @@
 
 A private workspace for your documents. Upload PDFs, ask questions in plain language, and get answers that point to the page they came from — with the exact stored excerpt, not a paraphrase.
 
-Built and tested end to end: **62 tests**, a 19-check smoke suite against the real API, and a browser pass at four viewport widths.
+**Live demo:** <https://margin-dnio.onrender.com> — choose **Use demo account** on the sign-in page, or sign in with `demo@margin.app` / `margin-demo`. The free host sleeps when idle, so the first request can take about a minute; see [Cold starts](#cold-starts).
 
 ---
 
@@ -15,25 +15,24 @@ Built and tested end to end: **62 tests**, a 19-check smoke suite against the re
 | ![Empty workspace](docs/screenshots/01-empty-workspace.png) **First run** — one dropzone, three example questions. | ![Citation panel](docs/screenshots/03-citation-panel.png) **The evidence** — the stored excerpt, not a paraphrase. |
 | ![Refusal](docs/screenshots/04-refusal.png) **A miss is explicit** — no invented answer, no citation. | ![Mobile](docs/screenshots/05-mobile.png) **Phone layout** — chips, thread and composer. |
 
-## Submission deliverables
-
-This repository was built for a take-home brief. The table maps each requested deliverable to where it lives.
-
-| Requested | Status | Where |
-|---|---|---|
-| Repo with commit history | Done | This repository — incremental, Conventional Commits by milestone |
-| A deployed URL, or one command that starts everything | Done | **Live:** <https://margin-dnio.onrender.com> · **Local:** `npm run dev` (see [Try it](#try-it)) |
-| README covering run, how it works, decisions and trade-offs, what was left out and why, and the biggest risks | Done | [Try it](#try-it) · [Architecture](#architecture) · [Engineering decisions](#engineering-decisions) · [Deliberate omissions](#deliberate-omissions) · [Risks](#risks) |
-| AI setup, plus one place the AI was wrong and how it was caught | Done | [Built with AI](#built-with-ai), with the working context in `AGENTS.md`, `STATE.md` and `docs/` |
-| Demo video: a short demo, then the one decision defended hardest | Done | [docs/margin-demo.mp4](docs/margin-demo.mp4) — 1:19 |
-
-The deployed instance runs on a free tier: it sleeps when idle, so the first request after a pause takes about thirty seconds.
-
-## Why
+## What it is
 
 Contracts, policies, manuals and reports hold the information people actually need, and finding one answer means reading through all of them. Generic chat assistants answer from general knowledge; that is the wrong tool when the answer has to be traceable.
 
 Margin answers only from the documents you uploaded, refuses when the evidence isn't there, and shows its work: document, page, and the sentence it relied on.
+
+- **Live demo:** <https://margin-dnio.onrender.com> (seeded demo account below)
+- **Status:** working end to end — 63 server tests, a 22-check smoke suite, and CI on every push and pull request
+- **Stack:** TypeScript throughout — Next.js 16 (App Router, Tailwind CSS), Express 5, PostgreSQL 16 + pgvector, OpenRouter for embeddings and chat
+
+### Demo account
+
+The live demo is seeded with two fixture PDFs (`table` and `prose`) and one example conversation containing a grounded answer and a refusal.
+
+- Email: `demo@margin.app`
+- Password: `margin-demo`
+
+The demo account is shared and public: anyone with the link can use it, upload to it, or change its documents. Those credentials are not secrets. Re-run the seed to restore the fixture documents (see [Demo account and seed](#demo-account-and-seed)).
 
 ## What it does
 
@@ -42,7 +41,7 @@ Margin answers only from the documents you uploaded, refuses when the evidence i
 - **Hybrid retrieval** — dense vectors fused with Postgres full-text search, so an exact figure, email or phone number is found as reliably as a conceptual question.
 - **Server-validated citations** — the model returns only chunk IDs; the server resolves page and quote from the database and drops anything it didn't retrieve.
 - **Versioned documents** — a replacement never answers from the superseded content, and a failed update is visible and retryable.
-- **Deletion that deletes** — database rows, derived messages, embeddings and files, with a durable cleanup queue.
+- **Deletion that deletes** — database rows, derived messages, citations, embeddings and stored PDF bytes disappear together.
 - **Addressable conversations** — every chat has a URL; refresh, back/forward and sharing work.
 - **Source control per conversation** — ask across the whole library or check any subset of documents; changing the selection keeps the thread, and a question never runs against a partial set while a source reindexes.
 - **A three-column workspace** — chats, conversation, and documents plus evidence, built to be used all day rather than demoed once.
@@ -69,7 +68,7 @@ npm --prefix web install
 npm run dev
 ```
 
-Open <http://localhost:3001>. One command starts Postgres, waits for its healthcheck, applies migrations, then runs the API on `:4001` and the web app on `:3001`.
+Open <http://localhost:3001>. One command starts Postgres, waits for its healthcheck, applies migrations, then runs the API on `:4001` and the web app on `:3001`. `web/.env.example` lists the optional web overrides; the defaults work locally.
 
 A five-minute tour:
 
@@ -80,6 +79,31 @@ A five-minute tour:
 5. Delete the document; asking again returns nothing.
 6. Sign up as a second user — the first user's documents and IDs are invisible.
 
+### Demo account and seed
+
+With `server/.env` configured and migrations applied, seed the demo account:
+
+```bash
+npm --prefix server run seed:demo
+```
+
+The seed creates or resets `demo@margin.app` / `margin-demo`, ingests `fixtures/table.pdf` and `fixtures/prose.pdf` through the real extraction and embedding pipeline, and creates one example conversation with a grounded answer (499 USD, page 2) and a refusal. It is idempotent: running it again updates the password, skips ready fixture documents and reuses the existing example conversation without creating duplicates. Missing fixture documents are recreated.
+
+## CI and tests
+
+`npm run verify` runs server typecheck, the server test suite, web typecheck and web lint. The server tests need Postgres running and migrated (`npm run dev` starts both, or use the SQL migrations directly).
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request against a `pgvector/pgvector:pg16` service container: migrations, server typecheck, server tests, web typecheck, web lint, production build and the smoke suite.
+
+CI sets `AI_PROVIDER=fake` so it needs no OpenRouter key. The fake provider (`server/src/ai-fake.ts`) hash-embeds tokens deterministically and extracts grounded answers from returned excerpts, exercising the real ingestion, retrieval, citation, refusal, versioning, deletion and injection paths without network model calls. The real `openrouter` provider remains the default.
+
+To run the smoke suite locally against the real provider, start the app with `server/.env` (including `OPENROUTER_API_KEY`) and run `node scripts/smoke.mjs`. For the deterministic mode used by CI:
+
+```bash
+AI_PROVIDER=fake npm --prefix server run start &
+node scripts/smoke.mjs
+```
+
 ## Deploy
 
 One container, one free database. The API and the web app run in the same image, because the API needs a long-lived process (PDF parse → embeddings → one transaction) that serverless functions cannot give, and the PDFs live in Postgres so no persistent disk is required.
@@ -89,28 +113,44 @@ One container, one free database. The API and the web app run in the same image,
 | App (Next + Express) | **Render**, Docker | Web service; sleeps after 15 min idle |
 | Database | **Neon** Postgres | 0.5 GB, `pgvector` included |
 
-### 1. Database
+### Fresh deployment
 
-Create a Neon project, copy the pooled connection string, and run the migrations once:
+1. **Create the database.** Create a Neon project and copy the pooled connection string (with `sslmode=require`).
+2. **Migrate and seed.** From a local checkout, with the Neon URL and an OpenRouter key:
 
-```bash
-cd server
-DATABASE_URL='postgresql://…?sslmode=require' npm run migrate
-```
+   ```bash
+   cd server
+   export DATABASE_URL='postgresql://…?sslmode=require'
+   export OPENROUTER_API_KEY='sk-or-…'
+   npm run migrate
+   npm run seed:demo
+   ```
 
-`001_init.sql` enables the `vector` extension; nothing else is manual.
+   `001_init.sql` enables the `vector` extension; nothing else is manual. The seed calls OpenRouter once to embed the two fixture PDFs.
+3. **Create the Render service.** In Render: **New → Blueprint** → select this repo → apply. `render.yaml` creates a free Docker web service with health check `/api/health` and adds `MAX_UPLOAD_MB=15`. Set these environment variables in the Render dashboard:
 
-### 2. App on Render
+   | Variable | Required | Value |
+   |---|---|---|
+   | `DATABASE_URL` | Yes | Neon pooled connection string |
+   | `OPENROUTER_API_KEY` | Yes | OpenRouter API key |
+   | `WEB_ORIGIN` | Yes | Your public Render URL, e.g. `https://margin.onrender.com` |
+   | `MAX_UPLOAD_MB` | No | Set by `render.yaml` to `15`; keep `NEXT_PUBLIC_MAX_UPLOAD_MB` in sync if changed |
 
-The repo ships a `render.yaml` blueprint using the `Dockerfile`:
+   Render sets `PORT`. The API listens internally on `4001`, the web app on `PORT`. Migrations run at container start (`scripts/serve.mjs`), then Next and Express start together.
+4. **Verify.** Open `https://<your-service>.onrender.com/api/health` (after a cold start it should return `{"ok":true,...}`), then open the app and use **Use demo account** or the credentials above.
 
-- Blueprint → this repo → apply
-- Env: `DATABASE_URL`, `OPENROUTER_API_KEY`, `WEB_ORIGIN` (your Render URL, e.g. `https://margin.onrender.com`)
-- `PORT` is set by Render; the API listens internally on `4001`, the web app on `PORT`
+`server/.env.example` documents every server setting, including optional embedding, retrieval, upload and session tuning.
 
-Migrations run at container start (`scripts/serve.mjs`), then Next and Express start together.
+### Cold starts
 
-Free instances sleep when idle: the first request afterwards takes about thirty seconds to wake.
+The Render free instance sleeps after 15 minutes of inactivity, and the first request afterwards can take 30–60 seconds. The web client handles this explicitly:
+
+- If an API request is still pending after a couple of seconds, the client probes `/api/health`; if health is unreachable it shows **"Waking the demo server… This can take up to ~60 seconds on the free host. Your request will continue automatically."**
+- `ensureAwake()` polls `/api/health` with 5-second probes and bounded backoff (1s growing to 5s, 90-second budget).
+- Network errors, timeouts and `502`/`503`/`504` gateway responses pause the action, wait for health, then replay the same request once. Form values and pending submissions are preserved, so there is no spurious error toast while the host wakes.
+- Client request timeouts are 60 seconds for normal API calls, 90 seconds for uploads and 130 seconds for chat so a waking proxy can hold an action to completion. The Next.js `/api` rewrite proxies to the local Express process.
+
+No keep-alive cron is configured. If instant responses matter, run the service on a paid always-on instance instead; the free plan is intentional here.
 
 ## Architecture
 
@@ -141,10 +181,11 @@ Browser ── Next.js 16 (App Router, Tailwind) ──► Express 5 (TypeScript
 | Citations are real | The model returns IDs only; the server checks each was retrieved, owned, and on the active version, then reads page and quote from the database |
 | Quotes match the claim | The excerpt shown is the sentence that overlaps the answer, not the first 280 characters of the chunk |
 | Prompt injection | Retrieved text is delimited and labelled untrusted; the answer path has no tools; citations are validated server-side |
-| Deletion is complete | Queue rows and the database cascade share one transaction; the worker refuses to unlink a path a live version references; derived assistant messages are removed |
+| Deletion is complete | One transaction removes derived assistant messages, citations, conversations tied to the document, chunks, versions and stored PDF bytes (`document_files` cascades); the document is unreachable immediately and repeat deletes return 404 |
 | No wedged documents | A version left `processing` by a crash is marked failed at startup, and `POST /api/documents/:id/retry` re-runs ingestion |
 | Update in progress is honest | A scoped question during reindex returns `status: "indexing"` and is answered once the document is ready — never from the old version |
 | Abuse limits | Fixed-window per-IP auth limits (20/min) and per-user chat (30/min) and upload (20/min) limits, returning 429 with `Retry-After` |
+| Sleeping host is handled | Slow or failed API calls probe `/api/health`, show a wake banner and replay the action after bounded backoff; form state stays intact |
 
 ## Engineering decisions
 
@@ -158,25 +199,27 @@ Browser ── Next.js 16 (App Router, Tailwind) ──► Express 5 (TypeScript
 
 ## Deliberate omissions
 
-OCR for scanned PDFs (detected and reported, never faked) · DOCX/TXT · organisations and sharing · password reset and email verification · streaming · reranking · ANN indexes · a background job queue (ingestion runs in-process).
+OCR for scanned PDFs (detected and reported, never faked) · DOCX/TXT · organisations and sharing · password reset and email verification · streaming · reranking · ANN indexes · a background job queue (ingestion runs in-process) · a keep-alive cron for the free demo host (it sleeps when idle).
 
 ## Known limits
 
+- The hosted demo sleeps when idle; the first request after a pause can take 30–60 seconds, and the UI shows the wake state while it waits.
+- The demo account is shared and public; its contents can be changed by other visitors until the seed is re-run.
 - Table reconstruction is heuristic: clean ruled tables work, merged cells and nested tables can degrade.
 - Scanned pages are flagged, not read.
 - Ingestion is in-process; a crash mid-index leaves `failed`, which is visible and retryable.
 - Password-only auth has no reset or verification flow.
+- Rate limits are per process and do not coordinate across replicas.
 
 ## Risks
 
 1. Retrieval quality on hostile multi-column PDFs is the main failure mode; table handling is where a new document type will break first.
 2. Document text leaves the machine to OpenRouter and its upstream provider. OpenRouter does not store prompts by default; zero-data-retention can be enabled.
 3. Per-instance rate limits reset on restart and do not coordinate across replicas.
+4. The live demo account is shared and public: visitors can upload, replace and delete its documents and consume OpenRouter credit. Usage is bounded by the existing per-user limits (30 chats/min, 20 uploads/min), the 15 MB / 100-page upload caps and Neon's 0.5 GB free storage; re-run the seed to restore the fixture documents. Use a private account for anything you would not share.
 
 ## Roadmap
 
-- **Deploy a public demo** (Fly.io or Render plus managed Postgres) with a seeded read-only account.
-- **CI**: GitHub Actions with a Postgres service container running typecheck, tests and the smoke suite on every push.
 - **Golden-set retrieval eval in CI** using precomputed embeddings, so ranking regressions are caught without a live model call.
 - **Streaming answers** over SSE, with citations arriving as they resolve.
 - **RLS defense-in-depth** on documents and chunks, behind `SET LOCAL app.user_id`.
@@ -186,19 +229,20 @@ OCR for scanned PDFs (detected and reported, never faked) · DOCX/TXT · organis
 - **Observability**: OpenTelemetry traces and a "why this answer" panel built from the existing retrieval trace.
 - **Playwright end-to-end tests** and an accessibility audit in CI.
 
-## Built with AI
+## How it was built
 
-The repository keeps its working context rather than a prompt dump: `AGENTS.md` (how agents work, security invariants, status protocol), `STATE.md` (task ledger with evidence), and `docs/` (architecture notes, decision log, quality checklist). `.opencode/agents/` holds implementation agents plus read-only reviewers for requirements, security, retrieval, document lifecycle and integration.
+Margin was built with AI coding agents (OpenCode) against the rules in `AGENTS.md`, with progress and evidence tracked in `STATE.md` and the model/agent setup documented in `docs/AI_WORKFLOW.md`. `docs/` also holds the architecture notes, decision log and quality checklist; `.opencode/agents/` holds implementation agents plus read-only reviewers for requirements, security, retrieval, document lifecycle and integration.
 
-**Where the AI was wrong, and how it was caught.** A repository-audit agent claimed the OpenCode config key `providers` should be singular and that the configured provider had no endpoint or auth. Both were false. Checking the published schema was not enough to settle it, so I ran a real request through a local logging proxy: the captured body carried `"reasoning":{"effort":"max"}` and the model answered. The finding was discarded. The rule that came out of it: a subagent claim is a hypothesis until a command or a captured request confirms it.
+**One concrete mistake, and how it was caught.** A repository-audit agent claimed the OpenCode config key `providers` should be singular and that the configured provider had no endpoint or auth. Both were false. Checking the published schema was not enough to settle it, so a real request was run through a local logging proxy: the captured body carried `"reasoning":{"effort":"max"}` and the model answered. The finding was discarded. The rule that came out of it: a subagent claim is a hypothesis until a command or a captured request confirms it.
 
 ## Repo map
 
 ```
 web/        Next.js UI
-server/     Express API, extraction, retrieval, tests
+server/     Express API, extraction, retrieval, seed script, tests
 shared/     API types (the contract between web and server)
 fixtures/   deterministic prose, table, revised and adversarial PDFs
-scripts/    one-command dev startup and the API smoke suite
+scripts/    one-command dev startup, production startup and the API smoke suite
 docs/       architecture notes, decision log, quality checklist, AI workflow
+.github/    CI workflow
 ```
